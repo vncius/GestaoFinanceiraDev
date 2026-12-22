@@ -73,6 +73,12 @@ describe('importBackupSchema', () => {
     ).toThrow();
   });
 
+  it('aceita e preserva a categoria vazia do pagamento de fatura', () => {
+    const entry = { id: 'e1', creditCardId: 'c1', entryType: 'PAYMENT', expenseCategoryId: '', totalAmount: -10000 };
+    const parsed = importBackupSchema.parse(bundle({ creditCardEntries: [entry] }));
+    expect(parsed.bundle.data.creditCardEntries[0]).toMatchObject(entry);
+  });
+
   it('descarta _id vindo do arquivo', () => {
     const parsed = importBackupSchema.parse(bundle({ categories: [{ id: 'c1', name: 'X', _id: 'abc' }] }));
     expect(parsed.bundle.data.categories[0]).not.toHaveProperty('_id');

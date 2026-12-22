@@ -93,7 +93,8 @@ export const backupBundleSchema = z.object({
     creditCardEntries: entityArray({
       creditCardId: id,
       description: longText,
-      expenseCategoryId: ref,
+      // Vazio no crédito interno do pagamento de fatura (entryType PAYMENT).
+      expenseCategoryId: z.string().max(100).nullable(),
       totalAmount: cents,
       purchaseDate: date,
       entryType: code,

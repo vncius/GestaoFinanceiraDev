@@ -6,6 +6,9 @@ Este arquivo começou a ser mantido nesta sessão; histórico anterior a ele só
 
 ## [Unreleased]
 
+### Docs
+- Layout de importação (extrato CSV/OFX, fatura OFX e backup JSON) em `docs/layout-importacao.md`.
+
 ### Security
 - **Plano de segurança e LGPD** (`docs/plano-seguranca.md`, entregas S1–S15) e relatório de segurança de 2026-10-15 (`docs/relatorio-seguranca-2026-10-15.md`).
 - S1: dependências com vulnerabilidade conhecida atualizadas — backend `express` 4.22.3 (`proxy-addr`, `body-parser`, `qs`) e `vitest`; frontend `axios`, `react-router-dom` 7 e `vite` 6. Restam só avisos de build (`braces`/`postcss-selector-parser` via Tailwind 3), sem impacto em produção.
@@ -93,6 +96,7 @@ Este arquivo começou a ser mantido nesta sessão; histórico anterior a ele só
 - Cobertura de `aria-label`/`role` ampliada em botões só-ícone (Editar/Excluir/Desativar, toggles de pago/recebido) em CashFlow, Receivables, CreditCards e Settings; item de "próximos vencimentos" do Dashboard agora é focável e acionável via teclado.
 
 ### Fixed
+- Restauração de backup recusava qualquer arquivo com fatura paga: o lançamento interno do pagamento é gravado com categoria vazia, que a validação não aceitava.
 - Cabeçalho: o seletor de conta sobrepunha a seta de mês anterior em telas de notebook/tablet desde a entrada do botão "Novo"; o título da página passa para a linha de baixo abaixo de 1280px, "Novo" vira só ícone abaixo de 1024px e o seletor não encolhe a ponto de invadir o navegador de mês.
 - Barra de rolagem horizontal no celular (iPhone) em Movimentações: os balões de ajuda (?) ficavam montados invisíveis e, perto da borda direita, alargavam a página. Agora só existem quando abertos e se reposicionam para caber na tela.
 - Na visão "Todas as contas" de Movimentações, editar uma transferência de outra conta usava a conta errada como origem/destino; pagar fatura sugere a conta que já paga aquela fatura.
