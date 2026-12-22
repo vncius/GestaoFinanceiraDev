@@ -71,13 +71,15 @@ export class ReportsService {
         id: t.id,
         date: settled && t.actualDate ? t.actualDate : t.expectedDate,
         kind,
-        description: t.description,
+        description: t.totalInstallments
+          ? `${t.description} ${t.installmentNumber}/${t.totalInstallments}`
+          : t.description,
         categoryName: t.categoryId ? categoryName.get(t.categoryId) ?? null : null,
         accountName: nameOf(t.type === TransactionType.INCOME ? t.targetAccountId : t.sourceAccountId),
         invoiceRatePct: t.taxRateBps != null ? t.taxRateBps / 100 : null,
         amount: t.amount,
         settled,
-        fixed: t.recurrence === RecurrenceType.FIXED,
+        fixed: t.recurrence === RecurrenceType.FIXED && !t.totalInstallments,
       };
     };
     const byDate = <T extends { date: string; description: string }>(a: T, b: T) =>

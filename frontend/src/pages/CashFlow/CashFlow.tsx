@@ -753,11 +753,11 @@ ${t('invoiceTax.clearAllSkipped', { count: skippedByInvoiceTax })}` : '';
       <ScopedDeleteModal
         open={!!fixedDeleteTarget}
         onClose={() => setFixedDeleteTarget(null)}
-        title={t('page.scopedDelete.title')}
+        title={t(fixedDeleteTarget?.item.totalInstallments ? 'page.scopedDelete.installmentTitle' : 'page.scopedDelete.title')}
         loading={deleteIncome.isPending || deletePayment.isPending || deleteExtra.isPending}
         description={
           <>
-            <strong>{fixedDeleteTarget?.item.description}</strong> {t('page.scopedDelete.description')}
+            <strong>{fixedDeleteTarget?.item.description}</strong> {t(fixedDeleteTarget?.item.totalInstallments ? 'page.scopedDelete.installmentDescription' : 'page.scopedDelete.description')}
           </>
         }
         onDeleteCurrent={() => runScopedDelete('CURRENT')}
@@ -768,11 +768,11 @@ ${t('invoiceTax.clearAllSkipped', { count: skippedByInvoiceTax })}` : '';
       <ScopedDeleteModal
         open={!!fixedEditTarget}
         onClose={() => setFixedEditTarget(null)}
-        title={t('page.scopedEdit.title')}
+        title={t(fixedEditTarget?.item.totalInstallments ? 'page.scopedEdit.installmentTitle' : 'page.scopedEdit.title')}
         loading={updateIncome.isPending || updatePayment.isPending || updateExtra.isPending}
         description={
           <>
-            <strong>{fixedEditTarget?.item.description}</strong> {t('page.scopedEdit.description')}
+            <strong>{fixedEditTarget?.item.description}</strong> {t(fixedEditTarget?.item.totalInstallments ? 'page.scopedEdit.installmentDescription' : 'page.scopedEdit.description')}
           </>
         }
         onDeleteCurrent={() => runScopedEdit('CURRENT')}

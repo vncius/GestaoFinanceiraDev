@@ -121,10 +121,14 @@
     "confirmDeleteEffected": "Este item já está pago/recebido. Ao excluir, ele é desmarcado e os saldos são recalculados. Deseja continuar?",
     "confirmDelete": "Confirmar exclusão?",
     "scopedDelete": {
+      "installmentTitle": "Excluir parcela",
+      "installmentDescription": "é uma parcela. Deseja excluir só esta, ou esta e todas as próximas? As parcelas anteriores nunca são alteradas.",
       "title": "Excluir lançamento fixo",
       "description": "é um lançamento fixo. Deseja excluir só deste mês, ou deste e de todos os próximos? Os meses anteriores nunca são alterados."
     },
     "scopedEdit": {
+      "installmentTitle": "Alterar parcela",
+      "installmentDescription": "é uma parcela. Deseja aplicar a alteração só nesta, ou nesta e em todas as próximas? As parcelas anteriores nunca são alteradas.",
       "title": "Alterar lançamento fixo",
       "description": "é um lançamento fixo. Deseja aplicar a alteração só neste mês, ou neste e em todos os próximos? Os meses anteriores nunca são alterados."
     },
@@ -152,6 +156,7 @@
       "done": "Concluídos"
     },
     "badges": {
+      "installment": "Parcela {{installment}}",
       "fixed": "Fixo",
       "extra": "Fora do comum",
       "card": "Cartão",
@@ -199,6 +204,12 @@
       "accountIn": "Conta que recebe",
       "accountOut": "Conta que paga",
       "notes": "Observações",
+      "split": "Parcelado",
+      "splitCount": "Quantidade de parcelas",
+      "splitAmount": "Valor da parcela",
+      "splitDate": "Data da 1ª parcela",
+      "splitSettledIn": "Já recebi a 1ª parcela",
+      "splitSettledOut": "Já paguei a 1ª parcela",
       "payWith": "Pagar com",
       "payWithAccount": "Conta (débito, Pix, dinheiro)",
       "payWithCard": "Cartão {{card}}",
@@ -212,6 +223,8 @@
     },
     "moreOptions": "Mais opções",
     "lessOptions": "Menos opções",
+    "splitPreview": "{{count}}x de {{amount}} = {{total}}. Última parcela em {{end}}.",
+    "installmentLocked": "Parcela {{number}} de {{total}}. Para encerrar o parcelamento, exclua \"esta e as próximas\".",
     "fixedLocked": "Lançamento fixo: repete todo mês. Para parar, exclua \"este e os próximos\".",
     "transferLink": "Transferência entre suas contas",
     "markReceived": "Marcar como recebido",
@@ -220,6 +233,7 @@
     "cancel": "Cancelar",
     "save": "Salvar",
     "validation": {
+      "splitCount": "Quantidade de parcelas (2 a {{max}})",
       "description": "Descrição",
       "category": "Categoria",
       "amount": "Valor",

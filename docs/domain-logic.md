@@ -69,6 +69,10 @@ Cada nova ocorrência copia os dados de `latest` (categoria, valor, conta, etc.)
 
 Isso roda toda vez que `GET /cash-flow` é chamado para um mês (`ensureFixedTransactions`), então a série "alcança" o mês pedido antes de qualquer leitura ou escrita subsequente.
 
+### Parcelamento em conta
+
+Com `installmentsCount` (2 a 480) na criação, `createWithInstallments` grava a série inteira de uma vez, uma parcela por mês no dia da primeira (com clamp em meses curtos); `amount` é o valor de **cada parcela**, não o total. As parcelas são `FIXED` com `recurringActive: false`, então o mecanismo acima nunca gera meses além da última, e edição/exclusão com escopo funcionam igual às fixas. `installmentNumber`/`totalInstallments` distinguem parcela de lançamento fixo na interface e no relatório. Entrada com nota fiscal não pode ser parcelada (`transaction.invoiceCannotInstall`).
+
 ## 3. Resumo do mês (Início, Movimentações e Relatório)
 
 Regra única em `frontend/src/utils/month-summary.ts` (`summarizeMonth`), sobre o `CashFlowSummary` do backend:

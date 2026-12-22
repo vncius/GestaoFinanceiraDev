@@ -121,10 +121,14 @@
     "confirmDeleteEffected": "This item is already paid/received. Deleting it marks it as unpaid first and recalculates balances. Do you want to continue?",
     "confirmDelete": "Confirm deletion?",
     "scopedDelete": {
+      "installmentTitle": "Delete installment",
+      "installmentDescription": "is an installment. Delete only this one, or this and all the next ones? Earlier installments are never changed.",
       "title": "Delete fixed entry",
       "description": "is a fixed entry. Delete it only from this month, or from this and all next months? Earlier months are never changed."
     },
     "scopedEdit": {
+      "installmentTitle": "Edit installment",
+      "installmentDescription": "is an installment. Apply this change only to this one, or to this and all the next ones? Earlier installments are never changed.",
       "title": "Edit fixed entry",
       "description": "is a fixed entry. Apply this change only to this month, or to this and all next months? Earlier months are never changed."
     },
@@ -152,6 +156,7 @@
       "done": "Done"
     },
     "badges": {
+      "installment": "Installment {{installment}}",
       "fixed": "Fixed",
       "extra": "Unusual",
       "card": "Card",
@@ -199,6 +204,12 @@
       "accountIn": "Receiving account",
       "accountOut": "Paying account",
       "notes": "Notes",
+      "split": "In installments",
+      "splitCount": "Number of installments",
+      "splitAmount": "Installment amount",
+      "splitDate": "First installment date",
+      "splitSettledIn": "First installment already received",
+      "splitSettledOut": "First installment already paid",
       "payWith": "Pay with",
       "payWithAccount": "Account (debit, transfer, cash)",
       "payWithCard": "{{card}} card",
@@ -212,6 +223,8 @@
     },
     "moreOptions": "More options",
     "lessOptions": "Fewer options",
+    "splitPreview": "{{count}}x {{amount}} = {{total}}. Last installment in {{end}}.",
+    "installmentLocked": "Installment {{number}} of {{total}}. To end the plan, delete \"this and the next ones\".",
     "fixedLocked": "Fixed entry: repeats every month. To stop it, delete \"this and the next ones\".",
     "transferLink": "Transfer between your accounts",
     "markReceived": "Mark as received",
@@ -220,6 +233,7 @@
     "cancel": "Cancel",
     "save": "Save",
     "validation": {
+      "splitCount": "Number of installments (2 to {{max}})",
       "description": "Description",
       "category": "Category",
       "amount": "Amount",

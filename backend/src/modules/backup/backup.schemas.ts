@@ -78,6 +78,8 @@ export const backupBundleSchema = z.object({
       recurrence: code,
       recurringGroupId: ref,
       recurringActive: z.boolean(),
+      installmentNumber: smallInt.nullable(),
+      totalInstallments: smallInt.nullable(),
     }),
     creditCards: entityArray({
       name,

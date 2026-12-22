@@ -96,6 +96,7 @@
     "updateScopeRequired": "Indica si deseas cambiar solo este mes o también los próximos.",
     "canceledCannotEdit": "Los registros cancelados no pueden editarse.",
     "reversedCannotEdit": "Los registros deshechos no pueden editarse.",
+    "invoiceCannotInstall": "Un ingreso con factura no puede dividirse en cuotas. Registre una factura por cobro.",
     "fixedCannotRevertToUnique": "No es posible convertir un registro fijo en único.",
     "settledCannotDelete": "Los registros ya pagados o recibidos no pueden eliminarse. Desmárcalos primero.",
     "deleteScopeRequired": "Indica si deseas eliminar solo este mes o también los próximos.",

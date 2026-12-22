@@ -1450,3 +1450,66 @@ describe('CashFlowService — Imposto a pagar: marcas na lista (I8)', () => {
     expect(oct.entries.map((t) => t.invoiceTaxPaid)).toEqual([true, true]);
   });
 });
+
+describe('CashFlowService — parcelamento em conta', () => {
+  async function seedSeries(count = 48) {
+    const ctx = buildService();
+    const account = await seedAccount(ctx.accountsRepo);
+    const first = await ctx.service.createPayment(TENANT_ID, account.id, {
+      description: 'Lote',
+      categoryId: randomUUID(),
+      amount: 120000,
+      expectedDate: '2027-01-31T00:00:00.000Z',
+      recurrence: RecurrenceType.UNIQUE,
+      installmentsCount: count,
+    });
+    return { ...ctx, account, first };
+  }
+
+  it('cria uma parcela por mês com o valor informado, com clamp em meses curtos', async () => {
+    const { transactionsRepo, first } = await seedSeries();
+    const items = transactionsRepo.items;
+    expect(items).toHaveLength(48);
+    expect(first.installmentNumber).toBe(1);
+    expect(items.every((t) => t.amount === 120000 && t.totalInstallments === 48)).toBe(true);
+    expect(items.slice(0, 3).map((t) => t.expectedDate.slice(0, 10))).toEqual(['2027-01-31', '2027-02-28', '2027-03-31']);
+    expect(items[47].expectedDate.slice(0, 10)).toBe('2030-12-31');
+    expect(new Set(items.map((t) => t.id)).size).toBe(48);
+  });
+
+  it('não gera parcelas além da última nem duplica ao abrir os meses', async () => {
+    const { service, transactionsRepo } = await seedSeries(3);
+    await service.loadDataset(TENANT_ID, 2, 2027);
+    await service.loadDataset(TENANT_ID, 12, 2027);
+    expect(transactionsRepo.items).toHaveLength(3);
+  });
+
+  it('editar e excluir "esta e as próximas" preservam as anteriores', async () => {
+    const { service, transactionsRepo } = await seedSeries(4);
+    const [p1, p2, p3] = transactionsRepo.items.map((t) => t.id);
+    await service.payPayment(p1, TENANT_ID, undefined);
+    await service.updatePayment(p2, { amount: 130000 }, TENANT_ID, 'CURRENT_AND_FUTURE', 2, 2027);
+    expect(transactionsRepo.items.map((t) => t.amount)).toEqual([120000, 130000, 130000, 130000]);
+    await service.deletePayment(p3, TENANT_ID, 'CURRENT_AND_FUTURE', 3, 2027);
+    expect(transactionsRepo.items.map((t) => t.status)).toEqual(['PAID', 'PENDING', 'CANCELED', 'CANCELED']);
+  });
+
+  it('parcela entradas, mas recusa entrada com nota fiscal', async () => {
+    const { service, accountsRepo, transactionsRepo } = buildService();
+    const account = await seedAccount(accountsRepo);
+    const input = {
+      description: 'Venda do carro',
+      categoryId: randomUUID(),
+      amount: 100000,
+      expectedDate: '2027-01-10T00:00:00.000Z',
+      recurrence: RecurrenceType.UNIQUE,
+      installmentsCount: 5,
+    };
+    await service.createIncome(TENANT_ID, account.id, input);
+    expect(transactionsRepo.items).toHaveLength(5);
+    await expect(
+      service.createIncome(TENANT_ID, account.id, { ...input, taxRateBps: 600, issueDate: '2027-01-10' }),
+    ).rejects.toMatchObject({ code: 'transaction.invoiceCannotInstall' });
+    expect(transactionsRepo.items).toHaveLength(5);
+  });
+});

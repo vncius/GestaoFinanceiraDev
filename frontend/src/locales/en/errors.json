@@ -96,6 +96,7 @@
     "updateScopeRequired": "Specify whether to change only this month or the next months too.",
     "canceledCannotEdit": "Canceled entries cannot be edited.",
     "reversedCannotEdit": "Undone entries cannot be edited.",
+    "invoiceCannotInstall": "Income with an invoice cannot be split into installments. Add one invoice per payment received.",
     "fixedCannotRevertToUnique": "A recurring entry cannot be turned into a one-time entry.",
     "settledCannotDelete": "Paid or received entries cannot be deleted. Mark them as unpaid first.",
     "deleteScopeRequired": "Specify whether to delete only this month or the next months too.",

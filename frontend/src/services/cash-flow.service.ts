@@ -9,6 +9,8 @@ export interface CreateTransactionPayload {
   sourceAccountId?: string | null;
   notes?: string | null;
   recurrence?: RecurrenceType;
+  // Só na criação: gera a série inteira, com `amount` em cada parcela.
+  installmentsCount?: number;
 }
 
 export interface CreateIncomePayload {
@@ -19,6 +21,8 @@ export interface CreateIncomePayload {
   targetAccountId?: string | null;
   notes?: string | null;
   recurrence?: RecurrenceType;
+  // Só na criação: gera a série inteira, com `amount` em cada parcela.
+  installmentsCount?: number;
   // Nota fiscal (imposto sobre NF): alíquota e emissão andam juntas.
   taxRateBps?: number | null;
   issueDate?: string | null;

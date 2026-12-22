@@ -177,3 +177,26 @@ describe('MovementModal — compra no cartão (U18)', () => {
     expect(screen.queryByText('Pagar com')).toBeNull();
   });
 });
+
+describe('MovementModal — parcelado na conta', () => {
+  it('manda o valor da parcela e a quantidade, com prévia do total', () => {
+    const { onSubmit } = renderForm();
+    fill('Lote', '120000');
+    fireEvent.click(screen.getByLabelText('Parcelado'));
+    fireEvent.change(screen.getByPlaceholderText('48'), { target: { value: '48' } });
+    expect(screen.getByText('Valor da parcela')).toBeTruthy();
+    expect(screen.getByText(/48x de R\$\s1\.200,00 = R\$\s57\.600,00/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Salvar'));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'payment', payload: expect.objectContaining({ amount: 120000, installmentsCount: 48 }) }),
+    );
+  });
+
+  it('sem quantidade válida, não salva', () => {
+    const { onSubmit } = renderForm();
+    fill('Lote', '120000');
+    fireEvent.click(screen.getByLabelText('Parcelado'));
+    fireEvent.click(screen.getByText('Salvar'));
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});

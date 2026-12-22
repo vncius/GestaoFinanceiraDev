@@ -121,10 +121,14 @@
     "confirmDeleteEffected": "Este ítem ya está pagado/recibido. Al eliminarlo se desmarca y los saldos se recalculan. ¿Desea continuar?",
     "confirmDelete": "¿Confirmar eliminación?",
     "scopedDelete": {
+      "installmentTitle": "Eliminar cuota",
+      "installmentDescription": "es una cuota. ¿Desea eliminar solo esta, o esta y todas las próximas? Las cuotas anteriores nunca se modifican.",
       "title": "Eliminar registro fijo",
       "description": "es un registro fijo. ¿Desea eliminarlo solo de este mes, o de este y todos los próximos? Los meses anteriores nunca se modifican."
     },
     "scopedEdit": {
+      "installmentTitle": "Editar cuota",
+      "installmentDescription": "es una cuota. ¿Desea aplicar el cambio solo a esta, o a esta y todas las próximas? Las cuotas anteriores nunca se modifican.",
       "title": "Editar registro fijo",
       "description": "es un registro fijo. ¿Desea aplicar el cambio solo a este mes, o a este y todos los próximos? Los meses anteriores nunca se modifican."
     },
@@ -152,6 +156,7 @@
       "done": "Concluidos"
     },
     "badges": {
+      "installment": "Cuota {{installment}}",
       "fixed": "Fijo",
       "extra": "Fuera de lo común",
       "card": "Tarjeta",
@@ -199,6 +204,12 @@
       "accountIn": "Cuenta que recibe",
       "accountOut": "Cuenta que paga",
       "notes": "Observaciones",
+      "split": "En cuotas",
+      "splitCount": "Cantidad de cuotas",
+      "splitAmount": "Valor de la cuota",
+      "splitDate": "Fecha de la 1.ª cuota",
+      "splitSettledIn": "Ya recibí la 1.ª cuota",
+      "splitSettledOut": "Ya pagué la 1.ª cuota",
       "payWith": "Pagar con",
       "payWithAccount": "Cuenta (débito, transferencia, efectivo)",
       "payWithCard": "Tarjeta {{card}}",
@@ -212,6 +223,8 @@
     },
     "moreOptions": "Más opciones",
     "lessOptions": "Menos opciones",
+    "splitPreview": "{{count}}x de {{amount}} = {{total}}. Última cuota en {{end}}.",
+    "installmentLocked": "Cuota {{number}} de {{total}}. Para terminar el plan, elimina \"esta y las próximas\".",
     "fixedLocked": "Movimiento fijo: se repite cada mes. Para detenerlo, elimina \"este y los próximos\".",
     "transferLink": "Transferencia entre tus cuentas",
     "markReceived": "Marcar como recibido",
@@ -220,6 +233,7 @@
     "cancel": "Cancelar",
     "save": "Guardar",
     "validation": {
+      "splitCount": "Cantidad de cuotas (2 a {{max}})",
       "description": "Descripción",
       "category": "Categoría",
       "amount": "Valor",

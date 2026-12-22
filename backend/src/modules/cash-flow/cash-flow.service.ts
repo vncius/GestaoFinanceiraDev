@@ -498,6 +498,13 @@ export class CashFlowService {
   async createIncome(tenantId: string, accountId: string, input: CreateIncomeInput): Promise<FinancialTransaction> {
     const targetAccountId = input.targetAccountId ?? accountId;
     const invoice = this.invoiceFields(input.taxRateBps ?? null, input.issueDate ?? null);
+    if (invoice.taxRateBps != null && input.installmentsCount) {
+      throw new AppError(
+        'Uma entrada com nota fiscal não pode ser parcelada. Lance uma nota por recebimento.',
+        400,
+        'transaction.invoiceCannotInstall',
+      );
+    }
     if (invoice.taxRateBps != null && invoice.issueDate) {
       await this.assertInvoiceTaxNotPaid(tenantId, [
         invoiceTaxOriginId(targetAccountId, competenceOf(invoice.issueDate)),
@@ -508,7 +515,7 @@ export class CashFlowService {
     const id = generateId();
     const recurrence = input.recurrence ?? RecurrenceType.UNIQUE;
     return runInTransaction(async () => {
-      const created = await this.transactionsRepo.create({
+      const created = await this.createWithInstallments({
         id,
         tenantId,
         type: TransactionType.INCOME,
@@ -530,7 +537,7 @@ export class CashFlowService {
         recurringActive: true,
         createdAt: now,
         updatedAt: now,
-      });
+      }, input.installmentsCount);
       await this.syncInvoiceTaxFor(tenantId, [created]);
       return created;
     });
@@ -709,7 +716,7 @@ export class CashFlowService {
     const now = nowISO();
     const id = generateId();
     const recurrence = input.recurrence ?? RecurrenceType.UNIQUE;
-    return this.transactionsRepo.create({
+    return this.createWithInstallments({
       id,
       tenantId,
       type,
@@ -730,7 +737,36 @@ export class CashFlowService {
       recurringActive: true,
       createdAt: now,
       updatedAt: now,
+    }, input.installmentsCount);
+  }
+
+  // Sem `count`, grava só o lançamento. Com `count`, grava a série inteira (uma
+  // parcela por mês, no dia da primeira, com clamp em meses curtos) e devolve a
+  // primeira parcela.
+  private async createWithInstallments(
+    first: FinancialTransaction,
+    count?: number,
+  ): Promise<FinancialTransaction> {
+    if (!count || count < 2) return this.transactionsRepo.create(first);
+
+    const { month, year, day } = monthYearOf(first.expectedDate);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const series = Array.from({ length: count }, (_, i): FinancialTransaction => {
+      const date = addMonths(month, year, i, day);
+      return {
+        ...first,
+        id: i === 0 ? first.id : generateId(),
+        expectedDate: `${date.year}-${pad(date.month)}-${pad(date.day)}T00:00:00.000Z`,
+        recurrence: RecurrenceType.FIXED,
+        recurringGroupId: first.id,
+        recurringActive: false,
+        installmentNumber: i + 1,
+        totalInstallments: count,
+      };
     });
+    // insertMany sozinho não é atômico: a transação evita uma série pela metade.
+    const [created] = await runInTransaction(() => this.transactionsRepo.createMany(series));
+    return created;
   }
 
   private async updateTransactionChecked(

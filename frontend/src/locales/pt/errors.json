@@ -96,6 +96,7 @@
     "updateScopeRequired": "Informe se deseja alterar só este mês ou também os próximos.",
     "canceledCannotEdit": "Lançamentos cancelados não podem ser editados.",
     "reversedCannotEdit": "Lançamentos desfeitos não podem ser editados.",
+    "invoiceCannotInstall": "Uma entrada com nota fiscal não pode ser parcelada. Lance uma nota por recebimento.",
     "fixedCannotRevertToUnique": "Não é possível transformar um lançamento fixo em único.",
     "settledCannotDelete": "Lançamentos já pagos ou recebidos não podem ser excluídos. Desmarque primeiro.",
     "deleteScopeRequired": "Informe se deseja excluir só este mês ou também os próximos.",

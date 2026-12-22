@@ -127,6 +127,7 @@ function MovementRow({
           {item.isFixed && (
             <Badge><Repeat size={10} />{t('movements.badges.fixed')}</Badge>
           )}
+          {item.installment && <Badge>{t('movements.badges.installment', { installment: item.installment })}</Badge>}
           {item.kind === 'extra' && <Badge tone="orange">{t('movements.badges.extra')}</Badge>}
           {isInvoice && <Badge tone="purple">{t('movements.badges.card')}</Badge>}
           {isCardItem && <Badge tone="purple"><CreditCard size={10} />{item.cardName}</Badge>}

@@ -31,6 +31,8 @@ export type MovementSubmit =
   | { kind: 'card'; cardId: string; payload: CreateCardEntryPayload };
 
 const PAY_WITH_ACCOUNT = 'account';
+// Mesmo teto do backend (createTransactionSchema).
+const MAX_INSTALLMENTS = 480;
 const INTL_LOCALE: Record<string, string> = { pt: 'pt-BR', en: 'en-US', es: 'es-ES' };
 
 const INPUT =
@@ -60,6 +62,9 @@ interface FormState {
   // 'account' ou id do cartão
   payWith: string;
   installments: string;
+  // Parcelado na conta: o valor informado é o de cada parcela.
+  split: boolean;
+  splitCount: string;
   // Nota fiscal (só entradas). null = acompanha o padrão da conta / a data de recebimento.
   invoice: boolean | null;
   taxRate: string | null; // em %
@@ -132,6 +137,8 @@ export function MovementModal({
       notes: tx?.notes ?? '',
       payWith: PAY_WITH_ACCOUNT,
       installments: '1',
+      split: false,
+      splitCount: '',
       invoice: tx ? tx.taxRateBps != null : null,
       taxRate: tx?.taxRateBps != null ? String(tx.taxRateBps / 100) : null,
       issueDate: tx?.taxRateBps != null && tx.issueDate ? toInputDate(tx.issueDate) : null,
@@ -185,6 +192,19 @@ export function MovementModal({
   const canPayWithCard = !isEdit && form.direction === 'out' && activeCards.length > 0;
   const payingWithCard = canPayWithCard && form.payWith !== PAY_WITH_ACCOUNT;
 
+  // Parcelamento na conta (lote, carro): não combina com cartão, que tem o
+  // próprio, com NF (uma nota por recebimento) nem com "repete todo mês".
+  const canSplit = !isEdit && !payingWithCard && !invoiceOn && form.recurrence !== 'FIXED';
+  const splitOn = canSplit && form.split;
+  const splitCount = Number(form.splitCount);
+  const splitValid = Number.isInteger(splitCount) && splitCount >= 2 && splitCount <= MAX_INSTALLMENTS;
+  const splitEnd = (() => {
+    if (!splitOn || !splitValid || !form.date) return '';
+    const { month: m, year: y } = monthYearFromDate(form.date);
+    const last = new Date(y, m - 1 + splitCount - 1, 1);
+    return formatMonthYearShort(last.getMonth() + 1, last.getFullYear(), INTL_LOCALE[i18n.language] ?? 'pt-BR');
+  })();
+
   function setDirection(direction: 'in' | 'out') {
     if (isEdit || direction === form.direction) return;
     setForm((f) => ({
@@ -202,6 +222,7 @@ export function MovementModal({
       { label: t('movementForm.validation.description'), valid: !!form.description.trim() },
       { label: t('movementForm.validation.category'), valid: !!form.categoryId },
       { label: t('movementForm.validation.amount'), valid: !!amount },
+      ...(splitOn ? [{ label: t('movementForm.validation.splitCount', { max: MAX_INSTALLMENTS }), valid: splitValid }] : []),
       ...(invoiceOn
         ? [
             { label: t('movementForm.validation.taxRate'), valid: rateValid },
@@ -236,6 +257,7 @@ export function MovementModal({
       expectedDate: new Date(form.date).toISOString(),
       notes: form.notes || null,
       recurrence: form.recurrence,
+      ...(splitOn ? { installmentsCount: splitCount } : {}),
     };
     const accountId = form.accountId || null;
     if (kind === 'income') {
@@ -369,7 +391,7 @@ export function MovementModal({
         )}
 
         {lockable(<div className="grid grid-cols-2 gap-3">
-          <Field label={t('movementForm.fields.amount')}>
+          <Field label={splitOn ? t('movementForm.fields.splitAmount') : t('movementForm.fields.amount')}>
             <CurrencyInput className={INPUT} value={form.amount} onChange={(v) => setForm((f) => ({ ...f, amount: v }))} />
           </Field>
           {invoiceOn ? (
@@ -387,7 +409,7 @@ export function MovementModal({
               />
             </Field>
           ) : (
-            <Field label={t('movementForm.fields.date')}>
+            <Field label={splitOn ? t('movementForm.fields.splitDate') : t('movementForm.fields.date')}>
               <DateInput className={INPUT} value={form.date} onChange={(v) => setForm((f) => ({ ...f, date: v }))} />
             </Field>
           )}
@@ -450,6 +472,47 @@ export function MovementModal({
 
         {activeAccounts.length > 1 && accountProminent && !payingWithCard && lockable(accountField)}
 
+        {canSplit && (
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200 cursor-pointer">
+              <input
+                type="checkbox"
+                className="rounded"
+                checked={form.split}
+                onChange={(e) => setForm((f) => ({ ...f, split: e.target.checked }))}
+              />
+              {t('movementForm.fields.split')}
+            </label>
+            {splitOn && (
+              <div className="ml-6 space-y-1">
+                <Field label={t('movementForm.fields.splitCount')}>
+                  <input
+                    type="number"
+                    min="2"
+                    max={MAX_INSTALLMENTS}
+                    step="1"
+                    inputMode="numeric"
+                    className={INPUT}
+                    value={form.splitCount}
+                    onChange={(e) => setForm((f) => ({ ...f, splitCount: e.target.value }))}
+                    placeholder="48"
+                  />
+                </Field>
+                {splitEnd && amountCents > 0 && (
+                  <p className="text-xs text-gray-600 dark:text-gray-300">
+                    {t('movementForm.splitPreview', {
+                      count: splitCount,
+                      amount: formatCurrency(amountCents),
+                      total: formatCurrency(amountCents * splitCount),
+                      end: splitEnd,
+                    })}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {!isEdit && !payingWithCard && (
           <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200 cursor-pointer">
             <input
@@ -458,7 +521,7 @@ export function MovementModal({
               checked={form.settleNow}
               onChange={(e) => setForm((f) => ({ ...f, settleNow: e.target.checked }))}
             />
-            {isIn ? t('movementForm.fields.settledIn') : t('movementForm.fields.settledOut')}
+            {t(`movementForm.fields.${splitOn ? 'splitSettled' : 'settled'}${isIn ? 'In' : 'Out'}`)}
           </label>
         )}
 
@@ -477,8 +540,10 @@ export function MovementModal({
         {moreOpen && (
           <div className="space-y-4 rounded-lg bg-gray-50 dark:bg-gray-900/40 p-3">
             {isEdit && item!.tx.recurrence === 'FIXED' ? (
-              <p className="text-xs text-gray-600 dark:text-gray-300">{t('movementForm.fixedLocked')}</p>
-            ) : lockable(
+              <p className="text-xs text-gray-600 dark:text-gray-300">{item!.tx.totalInstallments
+                ? t('movementForm.installmentLocked', { number: item!.tx.installmentNumber, total: item!.tx.totalInstallments })
+                : t('movementForm.fixedLocked')}</p>
+            ) : splitOn ? null : lockable(
               <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200 cursor-pointer">
                 <input
                   type="checkbox"

@@ -23,7 +23,10 @@ export const accountContextQuerySchema = z.object({
   accountId: z.string().uuid(),
 });
 
-export const createTransactionSchema = z.object({
+// Parcelado: `amount` é o valor de cada parcela. Teto de 40 anos (financiamento imobiliário).
+const installmentsCount = z.number().int().min(2).max(480).optional();
+
+const transactionSchema = z.object({
   description: z.string().min(1, 'validation.description.required'),
   categoryId: z.string().uuid('validation.categoryId.invalid'),
   amount: z.number().int().positive('validation.amount.positive'),
@@ -33,7 +36,10 @@ export const createTransactionSchema = z.object({
   recurrence: z.nativeEnum(RecurrenceType).default(RecurrenceType.UNIQUE),
 });
 
-export const updateTransactionSchema = createTransactionSchema.partial();
+export const createTransactionSchema = transactionSchema.extend({ installmentsCount });
+
+// A quantidade de parcelas só existe na criação.
+export const updateTransactionSchema = transactionSchema.partial();
 
 export const payActionSchema = z
   .object({
@@ -53,7 +59,7 @@ export const updateTransactionQuerySchema = deleteTransactionQuerySchema;
 // Entrada nativa do fluxo de caixa (sem split de reserva). A NF volta em versão
 // mínima (docs/plano-imposto-nf.md, revisão da D2): alíquota + data de emissão,
 // que o serviço exige juntas.
-export const createIncomeSchema = z.object({
+const incomeSchema = z.object({
   description: z.string().min(1, 'validation.description.required'),
   categoryId: z.string().uuid('validation.categoryId.invalid'),
   amount: z.number().int().positive('validation.amount.positive'),
@@ -70,7 +76,9 @@ export const createIncomeSchema = z.object({
     .optional(),
 });
 
-export const updateIncomeSchema = createIncomeSchema.partial();
+export const createIncomeSchema = incomeSchema.extend({ installmentsCount });
+
+export const updateIncomeSchema = incomeSchema.partial();
 
 export const receiveActionSchema = z
   .object({

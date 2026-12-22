@@ -30,6 +30,8 @@ export interface MovementItem {
   settled: boolean;
   categoryId: string | null;
   isFixed: boolean;
+  // Parcela de um parcelamento em conta ("3/48"); ausente nos demais.
+  installment?: string;
   isAutoReserve: boolean;
   counterpartAccountName: string | null;
   // Imposto sobre NF (I8): alíquota da entrada NF (marcador "NF 6%"); na
@@ -71,7 +73,8 @@ function fromTransaction(kind: 'income' | 'payment' | 'extra', t: FinancialTrans
     date: t.expectedDate,
     settled: t.status === 'PAID' || t.status === 'RECEIVED',
     categoryId: t.categoryId,
-    isFixed: t.recurrence === 'FIXED',
+    isFixed: t.recurrence === 'FIXED' && !t.totalInstallments,
+    installment: t.totalInstallments ? `${t.installmentNumber}/${t.totalInstallments}` : undefined,
     isAutoReserve: false,
     counterpartAccountName: null,
     taxRateBps: kind === 'income' ? t.taxRateBps ?? null : null,

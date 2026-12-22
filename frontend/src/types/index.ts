@@ -87,6 +87,9 @@ export interface FinancialTransaction {
   recurrence: RecurrenceType;
   recurringGroupId: string | null;
   recurringActive: boolean;
+  // Parcelamento em conta: parcela N de um total. Ausentes nos demais.
+  installmentNumber?: number | null;
+  totalInstallments?: number | null;
   createdAt: string;
   updatedAt: string;
 }

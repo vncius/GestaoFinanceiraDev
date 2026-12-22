@@ -60,6 +60,11 @@ export interface FinancialTransaction {
   recurringGroupId: string | null;
   // false quando o usuário encerrou a série ("esta e as futuras"); só relevante para FIXED
   recurringActive: boolean;
+  // Parcelamento em conta (lote, carro, casa): posição e tamanho da série. As
+  // parcelas nascem todas na criação, como FIXED já encerrada (recurringActive
+  // false), então herdam edição/exclusão com escopo sem gerar meses extras.
+  installmentNumber?: number | null;
+  totalInstallments?: number | null;
   createdAt: string;
   updatedAt: string;
 }
