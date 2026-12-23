@@ -31,7 +31,7 @@ Legenda: ⬜ pendente · 🟡 em andamento · ✅ concluída · ⏸ adiada
 |---|---|---|---|---|---|
 | C0 | Plano registrado (este arquivo, link no `CLAUDE.md`) | — | ✅ | 2026-12-23 | ver git log |
 | C1 | Token pessoal no backend | C0 | ✅ | 2026-12-23 | ver git log |
-| C2 | Tela de tokens e política de privacidade | C1 | ⬜ | | |
+| C2 | Tela de tokens e política de privacidade | C1 | 🟡 | | |
 | C3 | Servidor MCP local, só leitura | C1 | ⬜ | | |
 | C4 | Análises (`/insights`) | C3 | ⬜ | | |
 | C5 | Propostas no backend | C1 | ⬜ | | |
@@ -56,6 +56,16 @@ Legenda: ⬜ pendente · 🟡 em andamento · ✅ concluída · ⏸ adiada
 - **Revisão de segurança (2026-12-23):** um problema encontrado e corrigido, de gravidade média. Ler um mês gera os lançamentos fixos até ele e o ano da query não tem teto, então um token só de leitura gravava milhares de registros com `GET /cash-flow?year=9999` (também no Dashboard, nos cartões e no relatório). Agora um token consulta até 12 meses à frente (`400 auth.apiTokenMonthTooFar`), em `restrictApiToken`. Dentro desse prazo, a leitura ainda gera os fixos, como no app. Sem outra falha explorável em Bearer com cookie, variações de caminho, isolamento, validade, revogação, consentimento, limites e logs.
 - **Limite de 10 tokens ativos por usuário (2026-12-23):** em `ApiTokensService.create`, `409 apiToken.limitReached` com `{ max: 10 }`; vencidos, revogados e derrubados por "sair de todos" não contam. Criações simultâneas: fila em memória por usuário (vale também sem réplica) e, entre processos, transação que altera o documento do usuário (`apiTokenSeq`, só no banco) antes de contar, para o Mongo abortar e repetir uma das duas. Testado também num MongoDB 8 descartável, com filas separadas. Sem réplica e com mais de um processo, só a fila de cada processo protege. A C1 não tem mais pendência antes do push.
 - Fora da C1, para depois: com o cookie, o ano continua sem teto nas mesmas rotas, e um usuário logado pode sobrecarregar o servidor. Riscos baixos aceitos: um token criado durante a exclusão da conta pode sobrar no banco (não autentica, porque o usuário não existe mais); um pedido simultâneo a "sair de todos" pode manter o usuário antigo no cache por até 60 s, como já acontecia com a sessão.
+
+### C2 — 2026-12-23
+- Aba nova em Configurações (`?tab=claude`, `pages/Settings/components/ClaudeAccessTab.tsx`); `Field`, `SectionCard` e `INPUT` saíram de `Settings.tsx` para `settingsUi.tsx`. O token criado fica só no estado do modal (sem `useMutation`, para não entrar no cache).
+- **A tela cria só com leitura** (`scopes: ['read']`). Para a C6: oferecer `propose` no formulário quando `/proposals` existir (o rótulo `claudeAccess.scopes.propose` já está nos três idiomas).
+- A tela não explica como conectar o Claude: a instalação entra com o `mcp/README.md` (C3).
+- Políticas na versão 2 (`CONSENT_VERSION` e `CURRENT_CONSENT_VERSION`); dois testes do backend que fixavam a versão 1 passaram a usar a constante.
+- `npm run build` e testes verdes no frontend (247) e no backend (635, 1 ignorado).
+- **Verificação no navegador (2026-12-23, parcial):** política de privacidade conferida em pt, en e es. Corrigido em `api.ts`: `/privacy` e `/terms` abertos sem login redirecionavam para `/login`; frontend com 247 testes e build verdes depois disso.
+- O `backend-demo` não sobe: o Atlas recusa a senha do `backend/.env` (`bad auth`). Alternativa usada: MongoDB 8 descartável no Docker (`--replSet`), com `MONGODB_URI` e `MONGODB_DB_NAME=gestao_financeira_demo` numa entrada temporária do `launch.json`.
+- **Falta:** a aba "Acesso do Claude" e a tela de aceite (desktop e 375px, claro e escuro, três idiomas, console/URL/`localStorage`). Depende de entrar com o Google, o que não funcionou no painel do navegador (nenhum `POST /auth/google` chegou ao backend; erro do Google não identificado).
 
 ## 1. Pedido
 

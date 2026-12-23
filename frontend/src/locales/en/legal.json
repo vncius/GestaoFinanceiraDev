@@ -15,6 +15,7 @@
       "Your entries, accounts and cards stay with you — we do not sell them or share them for advertising.",
       "Descriptions, notes and your email are encrypted in the database.",
       "If you use the setup assistant, your messages are sent to an artificial intelligence provider to generate the proposal.",
+      "If you connect Claude (Settings → Claude access), whatever it looks up leaves the app and goes to Anthropic, already decrypted, under the terms of your Claude account.",
       "You can export your data or delete your account, with everything in it, whenever you want, in Settings → Your data."
     ],
     "readFull": "Read the full <privacy>Privacy Policy</privacy> and <terms>Terms of Use</terms>.",
@@ -37,6 +38,7 @@
         "Data you enter: accounts, account types, categories, entries (descriptions, amounts, dates, notes), cards, invoices, installment purchases, transfers and statement or invoice files you import.",
         "Conversation with the setup assistant (optional): the messages you write and the conversation summary.",
         "Security data: IP address, browser (user-agent), date and time of sign-ins, sign-outs and actions such as deletions, imports and exports.",
+        "Claude access (optional): the name you give each token, its validity, the date it was last used and a code that lets us recognise the token (the token itself is not stored).",
         "We do not process sensitive data (LGPD art. 5, II) and we never ask for documents, bank passwords or full card numbers."
       ]
     },
@@ -46,6 +48,7 @@
         "Providing the service — storing your financial data and calculating balances, forecasts and reports: performance of a contract (art. 7, V).",
         "Security — preventing unauthorized access, limiting abuse and investigating incidents using access records: legitimate interest (art. 7, IX) and legal obligation (art. 7, II, and the Brazilian Internet Civil Framework).",
         "AI setup assistant — only when you choose to use it: consent (art. 7, I), which you can withhold simply by setting things up manually.",
+        "Claude access — only when you create a token: consent (art. 7, I), which you withdraw at any time by revoking the token.",
         "We do not use your data for advertising, we do not sell data and we do not build profiles for third parties."
       ]
     },
@@ -54,6 +57,7 @@
       "paragraphs": [
         "Only with providers needed to run the application, who process the data on our behalf (processors): system hosting (Render and Cloudflare), database (MongoDB Atlas), sign-in (Google) and, if you use the assistant, the configured artificial intelligence provider (for example, Anthropic or OpenAI).",
         "Some of these providers keep servers outside Brazil. The international transfer relies on these providers' contractual safeguards (LGPD art. 33).",
+        "In addition, by your choice: if you create a token under Settings → Claude access and use it, the data Claude looks up (accounts, balances, categories, transactions, descriptions, notes, cards and reports) leaves the application and is sent to Anthropic, already decrypted. That processing follows the terms and privacy policy of the Claude account you use, and Anthropic may process the data outside Brazil. We do not control what happens to it after it is sent.",
         "We may also disclose data when required by law or court order."
       ]
     },
@@ -61,6 +65,7 @@
       "title": "5. How long we keep it",
       "paragraphs": [
         "Your data is kept while your account exists. When you delete your account, we immediately delete your financial data, the assistant conversation and your account record.",
+        "Claude access tokens are valid for 30, 90 or 180 days. Revoking a token stops new lookups but does not erase what has already been sent to Anthropic. Deleting your account also deletes the tokens.",
         "Access and action records are kept for up to 90 days. After an account is deleted, the remaining records no longer contain email or IP, only the action and the date.",
         "Backup copies held by the database provider may take a few days to expire."
       ]
@@ -105,7 +110,8 @@
       "paragraphs": [
         "The application is a tool for organizing personal and small-business finances: you record income, expenses, accounts, cards and transfers and follow balances and forecasts.",
         "The application does not move money, does not connect to your bank and is not a financial institution. The figures shown depend on what you enter.",
-        "The setup assistant uses artificial intelligence and can make mistakes: everything it proposes goes through your review before being saved."
+        "The setup assistant uses artificial intelligence and can make mistakes: everything it proposes goes through your review before being saved.",
+        "Claude access is optional. Keep the token like a password: whoever has it can read your data until it expires or is revoked. Claude can make mistakes; check the numbers in the application before deciding."
       ]
     },
     {

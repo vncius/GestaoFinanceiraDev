@@ -4,6 +4,7 @@
 // Banco em memória por padrão; com TEST_MONGODB_URI (só localhost, com réplica),
 // o mesmo roteiro roda num MongoDB descartável, criado e apagado aqui.
 
+import { CURRENT_CONSENT_VERSION } from './modules/auth/consent';
 import { randomUUID } from 'node:crypto';
 import { AddressInfo } from 'node:net';
 import { Server } from 'node:http';
@@ -102,7 +103,7 @@ async function db(name: string) {
 const rows = async (name: string, filter: Doc = {}) =>
   (await (await db(name)).find(filter as never).toArray()) as unknown as Doc[];
 
-async function person(consentVersion = 1): Promise<Person> {
+async function person(consentVersion = CURRENT_CONSENT_VERSION): Promise<Person> {
   const user = {
     id: randomUUID(), tenantId: randomUUID(), email: `${randomUUID()}@example.com`, emailHash: randomUUID(), name: 'Pessoa',
     provider: 'google', providerId: 'x', sessionVersion: 0, consentVersion, createdAt: '', updatedAt: '',

@@ -39,14 +39,16 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useAdvancedDetails } from '../../hooks/useAdvancedDetails';
 import { Language } from '../../i18n';
 import BackupSections from '../Backup/Backup';
+import { ClaudeAccessTab } from './components/ClaudeAccessTab';
+import { Field, INPUT, SectionCard } from './components/settingsUi';
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
 
-type SettingsTab = 'accounts' | 'cards' | 'categories' | 'preferences' | 'data';
+type SettingsTab = 'accounts' | 'cards' | 'categories' | 'preferences' | 'claude' | 'data';
 
 // Aba vem da URL (?tab=), para que outras telas possam linkar direto (ex.:
 // /backup → /settings?tab=data).
-const TAB_ORDER: SettingsTab[] = ['accounts', 'cards', 'categories', 'preferences', 'data'];
+const TAB_ORDER: SettingsTab[] = ['accounts', 'cards', 'categories', 'preferences', 'claude', 'data'];
 const DEFAULT_TAB: SettingsTab = 'accounts';
 
 function isSettingsTab(value: string | null): value is SettingsTab {
@@ -54,29 +56,6 @@ function isSettingsTab(value: string | null): value is SettingsTab {
 }
 
 const NEW_TYPE = '__new_type__';
-
-const INPUT =
-  'w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent';
-
-function Field({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div className="space-y-1">
-      <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">{label}</label>
-      {children}
-    </div>
-  );
-}
-
-function SectionCard({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
-      <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700">
-        <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-200">{title}</h3>
-      </div>
-      <div className="p-5">{children}</div>
-    </div>
-  );
-}
 
 // ── Data Tab (backup, exportação, importação e zona de perigo) ────────────────
 
@@ -1493,6 +1472,7 @@ export default function Settings() {
       {tab === 'categories' && <CategoriesTab />}
       {tab === 'cards' && <CardsTab accounts={accounts} />}
       {tab === 'preferences' && <PreferencesTab />}
+      {tab === 'claude' && <ClaudeAccessTab />}
       {tab === 'data' && <DataTab />}
     </div>
   );

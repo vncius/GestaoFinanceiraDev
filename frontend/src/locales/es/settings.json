@@ -4,6 +4,7 @@
     "cards": "Tarjetas",
     "categories": "Categorías",
     "preferences": "Preferencias",
+    "claude": "Acceso de Claude",
     "data": "Tus datos"
   },
   "actions": {
@@ -224,5 +225,49 @@
     "deleteConfirmInputLabel": "Escribe {{word}} para confirmar",
     "deleteError": "No se pudo eliminar la cuenta.",
     "deleted": "Tu cuenta fue eliminada."
+  },
+  "claudeAccess": {
+    "title": "Acceso de Claude",
+    "intro": "Crea un token para que Claude consulte tus datos. Con él Claude solo lee: no registra, no modifica ni borra nada. Puedes revocar el acceso cuando quieras.",
+    "newButton": "Crear token",
+    "createTitle": "Crear token",
+    "warning": "Lo que Claude consulte sale de la app y va a Anthropic, ya descifrado, bajo los términos de la cuenta de Claude que usas.",
+    "nameLabel": "Nombre",
+    "namePlaceholder": "Claude en mi portátil",
+    "validityLabel": "Validez",
+    "validityDays_one": "{{count}} día",
+    "validityDays_other": "{{count}} días",
+    "permissionsLabel": "Permiso",
+    "readOnlyHint": "Solo lectura: cuentas, categorías, movimientos, tarjetas e informes.",
+    "createButton": "Crear token",
+    "createError": "No fue posible crear el token.",
+    "createdTitle": "Token creado",
+    "createdMessage": "Copia el token ahora y guárdalo en un lugar seguro. No se mostrará de nuevo. Quien tenga este token puede leer tus datos.",
+    "tokenLabel": "Token",
+    "copy": "Copiar",
+    "copied": "Token copiado.",
+    "copyError": "No fue posible copiar. Selecciona el token y cópialo manualmente.",
+    "done": "Listo",
+    "listTitle": "Tokens",
+    "emptyState": "Ningún token creado",
+    "loadError": "No fue posible cargar los tokens.",
+    "retry": "Reintentar",
+    "status": {
+      "active": "Activo",
+      "expired": "Vencido",
+      "revoked": "Revocado"
+    },
+    "scopes": {
+      "read": "Solo lectura",
+      "propose": "Proponer movimientos"
+    },
+    "expiresOn": "Vence el {{date}}",
+    "expiredOn": "Venció el {{date}}",
+    "lastUsed": "Último uso el {{date}}",
+    "neverUsed": "Nunca usado",
+    "revoke": "Revocar",
+    "revokeTitle": "Revocar token",
+    "revokeMessage": "¿Revocar \"{{name}}\"? Quien use este token pierde el acceso al instante. No se puede deshacer.",
+    "revoked": "Token revocado."
   }
 }

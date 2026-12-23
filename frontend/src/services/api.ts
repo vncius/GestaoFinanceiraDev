@@ -23,10 +23,13 @@ function translateErrorCode(code: string, params?: Record<string, string | numbe
   return i18n.t('errors:common.unknown');
 }
 
+// Páginas que abrem sem sessão: o 401 do /auth/me não pode tirar o leitor delas.
+const PUBLIC_PATHS = ['/login', '/privacy', '/terms'];
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && window.location.pathname !== '/login') {
+    if (error.response?.status === 401 && !PUBLIC_PATHS.includes(window.location.pathname)) {
       window.location.href = '/login';
     }
     const code = error.response?.data?.code;

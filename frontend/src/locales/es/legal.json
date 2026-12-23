@@ -15,6 +15,7 @@
       "Tus movimientos, cuentas y tarjetas quedan solo contigo — no los vendemos ni los compartimos para publicidad.",
       "Las descripciones, observaciones y tu correo se guardan cifrados en la base de datos.",
       "Si usas el asistente de configuración, tus mensajes se envían a un proveedor de inteligencia artificial para generar la propuesta.",
+      "Si conectas Claude (Configuración → Acceso de Claude), lo que consulte sale de la app y va a Anthropic, ya descifrado, bajo los términos de tu cuenta de Claude.",
       "Puedes exportar tus datos o eliminar tu cuenta, con todo lo que contiene, cuando quieras, en Configuración → Tus datos."
     ],
     "readFull": "Lee la <privacy>Política de Privacidad</privacy> y los <terms>Términos de Uso</terms> completos.",
@@ -37,6 +38,7 @@
         "Datos que registras: cuentas, tipos de cuenta, categorías, movimientos (descripciones, importes, fechas, observaciones), tarjetas, facturas, compras en cuotas, transferencias y archivos de extracto o factura que importes.",
         "Conversación con el asistente de configuración (opcional): los mensajes que escribes y el resumen de la conversación.",
         "Datos de seguridad: dirección IP, navegador (user-agent), fecha y hora de entradas, salidas y de acciones como eliminaciones, importaciones y exportaciones.",
+        "Acceso de Claude (opcional): el nombre que das a cada token, su validez, la fecha del último uso y un código que permite reconocer el token (el token en sí no se guarda).",
         "No tratamos datos sensibles (art. 5, II, de la LGPD) ni pedimos documentos, contraseñas bancarias o números completos de tarjeta."
       ]
     },
@@ -46,6 +48,7 @@
         "Prestar el servicio — guardar tus datos financieros y calcular saldos, previsiones e informes: ejecución del contrato (art. 7, V).",
         "Seguridad — impedir accesos indebidos, limitar abusos e investigar incidentes con los registros de acceso: interés legítimo (art. 7, IX) y cumplimiento de obligación legal (art. 7, II, y Marco Civil de Internet de Brasil).",
         "Asistente de configuración con inteligencia artificial — solo cuando eliges usarlo: consentimiento (art. 7, I), que puedes no dar simplemente configurando de forma manual.",
+        "Acceso de Claude — solo cuando creas un token: consentimiento (art. 7, I), que retiras en cualquier momento revocando el token.",
         "No usamos tus datos para publicidad, no vendemos datos ni creamos perfiles para terceros."
       ]
     },
@@ -54,6 +57,7 @@
       "paragraphs": [
         "Solo con proveedores necesarios para que la aplicación funcione, que tratan los datos en nuestro nombre (encargados): alojamiento del sistema (Render y Cloudflare), base de datos (MongoDB Atlas), inicio de sesión (Google) y, si usas el asistente, el proveedor de inteligencia artificial configurado (por ejemplo, Anthropic u OpenAI).",
         "Algunos de estos proveedores tienen servidores fuera de Brasil. La transferencia internacional se apoya en las garantías contractuales de estos proveedores (art. 33 de la LGPD).",
+        "Además, por tu elección: si creas un token en Configuración → Acceso de Claude y lo usas, los datos que Claude consulte (cuentas, saldos, categorías, movimientos, descripciones, observaciones, tarjetas e informes) salen de la aplicación y se envían a Anthropic, ya descifrados. Ese tratamiento sigue los términos y la política de privacidad de la cuenta de Claude que usas, y Anthropic puede procesar los datos fuera de Brasil. No controlamos lo que ocurre con ellos después del envío.",
         "También podemos entregar datos cuando lo exija la ley o una orden judicial."
       ]
     },
@@ -61,6 +65,7 @@
       "title": "5. Cuánto tiempo los guardamos",
       "paragraphs": [
         "Tus datos se guardan mientras exista tu cuenta. Al eliminar la cuenta, borramos al instante tus datos financieros, la conversación con el asistente y tu registro.",
+        "Los tokens del Acceso de Claude valen 30, 90 o 180 días. Revocar un token impide nuevas consultas, pero no borra lo que ya se envió a Anthropic. Al eliminar la cuenta, los tokens también se borran.",
         "Los registros de acceso y de acciones se guardan hasta 90 días. Tras eliminar la cuenta, los que quedan pierden el correo y la IP; solo conservan la acción y la fecha.",
         "Las copias de seguridad del proveedor de base de datos pueden tardar algunos días en expirar."
       ]
@@ -105,7 +110,8 @@
       "paragraphs": [
         "La aplicación es una herramienta para organizar finanzas personales y de pequeños negocios: registras ingresos, gastos, cuentas, tarjetas y transferencias y sigues saldos y previsiones.",
         "La aplicación no mueve dinero, no se conecta a tu banco y no es una entidad financiera. Las cifras mostradas dependen de lo que registres.",
-        "El asistente de configuración usa inteligencia artificial y puede equivocarse: todo lo que propone pasa por tu revisión antes de guardarse."
+        "El asistente de configuración usa inteligencia artificial y puede equivocarse: todo lo que propone pasa por tu revisión antes de guardarse.",
+        "El acceso de Claude es opcional. Guarda el token como una contraseña: quien lo tenga puede leer tus datos hasta que venza o sea revocado. Claude puede equivocarse; confirma los números en la aplicación antes de decidir."
       ]
     },
     {

@@ -10,6 +10,7 @@
 // Os números esperados saem de uma conta independente, feita sobre os lançamentos
 // crus do backup, nunca das funções do app.
 
+import { CURRENT_CONSENT_VERSION } from './modules/auth/consent';
 import { randomUUID } from 'node:crypto';
 import { AddressInfo } from 'node:net';
 import { Server } from 'node:http';
@@ -102,7 +103,7 @@ async function signIn(name: string): Promise<string> {
   const { getDb } = await import('./shared/persistence/mongo-client');
   const user = {
     id: randomUUID(), tenantId: randomUUID(), email: `${name}@example.com`, name, provider: 'google', providerId: name,
-    sessionVersion: 0, consentVersion: 1, createdAt: '', updatedAt: '',
+    sessionVersion: 0, consentVersion: CURRENT_CONSENT_VERSION, createdAt: '', updatedAt: '',
   };
   await getDb().collection('users').insertOne({ ...user } as never);
   const token = await new SignJWT({ sub: user.id, tenantId: user.tenantId, sv: 0 })

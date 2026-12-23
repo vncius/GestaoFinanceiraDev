@@ -6,6 +6,11 @@ Este arquivo começou a ser mantido nesta sessão; histórico anterior a ele só
 
 ## [Unreleased]
 
+### Adicionado — Acesso do Claude (MCP, C2)
+- Configurações → "Acesso do Claude": criar token só de leitura (30, 90 ou 180 dias), copiar uma única vez, ver situação e último uso, revogar.
+- Política de Privacidade e Termos de Uso passam a descrever este uso (versão 2): todos os usuários verão a tela de aceite de novo.
+- Corrigido: Política de Privacidade e Termos de Uso abrem sem login (antes redirecionavam para `/login`).
+
 ### Added
 - Token pessoal no backend (C1 de `docs/plano-mcp.md`), base para usar o Claude com os dados do app; ainda sem tela. Rotas `/api-tokens`, só com o cookie do navegador. O token vale 30, 90 ou 180 dias, aparece uma única vez (o banco guarda só o hash) e alcança apenas uma lista fechada de rotas de leitura: nenhuma escrita financeira, backup, configurações nem login. "Sair de todos os dispositivos" e excluir a conta derrubam os tokens. Até 10 tokens ativos por usuário, 60 requisições por minuto por token, consulta de até 12 meses à frente (ler um mês gera os lançamentos fixos até ele) e uso registrado na auditoria. Sem migração.
 - "Atualizar saldo" de uma reserva (etapa 7 de `docs/analise-organizacao/2-proposta.md`), no Início e na tela dela em Movimentações: informa quanto há, a data (futura recusada) e um motivo opcional; o app mostra a diferença e, com data passada, qual será o saldo de hoje. A diferença muda só o saldo da reserva, o Reservado e o Total: não conta em Entrou, Saiu, categorias nem no livre. "Histórico" mostra a evolução por mês (saldo, aportes, variação) e cada atualização com saldo anterior e novo, para corrigir ou excluir. Aparece como "Saldo atualizado" em Movimentações da reserva, no relatório Excel/PDF e no backup. Motivo criptografado. Rotas `/accounts/:id/balance-updates`. Sem migração.
