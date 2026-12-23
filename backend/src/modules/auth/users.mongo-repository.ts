@@ -1,4 +1,5 @@
 import { getDb } from '../../shared/persistence/mongo-client';
+import { getActiveSession } from '../../shared/persistence/mongo-transaction';
 import { blindIndex, decryptFields, encryptFields } from '../../shared/crypto/field-crypto';
 import { User } from './auth.types';
 
@@ -8,7 +9,8 @@ import { User } from './auth.types';
 // métodos daqui devolvem o User legível, sem ele.
 const ENCRYPTED: (keyof User)[] = ['email', 'name'];
 
-type UserDoc = User & { emailHash?: string };
+// `apiTokenSeq`: ver lockForApiToken. Também só existe no banco.
+type UserDoc = User & { emailHash?: string; apiTokenSeq?: number };
 
 let indexed = false;
 
@@ -18,7 +20,7 @@ function toDb(user: User): UserDoc {
 
 function fromDb(doc: UserDoc | null): User | null {
   if (!doc) return null;
-  const { emailHash: _ignored, ...user } = doc;
+  const { emailHash: _ignored, apiTokenSeq: _seq, ...user } = doc;
   return decryptFields(user, ENCRYPTED);
 }
 
@@ -78,6 +80,17 @@ export class UsersMongoRepository {
       { id } as never,
       { $set: { consentVersion, consentAcceptedAt: acceptedAt, updatedAt: acceptedAt } } as never,
     );
+  }
+
+  /**
+   * Ponto de conflito das criações de token do mesmo usuário: dentro de uma
+   * transação, duas simultâneas alteram este documento, o Mongo aborta uma e
+   * ela recomeça já enxergando o token da outra.
+   */
+  async lockForApiToken(id: string): Promise<void> {
+    await this.collection().updateOne({ id } as never, { $inc: { apiTokenSeq: 1 } } as never, {
+      session: getActiveSession(),
+    });
   }
 
   async delete(id: string): Promise<void> {

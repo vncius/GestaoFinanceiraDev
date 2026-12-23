@@ -1,4 +1,5 @@
 import { getDb } from '../../shared/persistence/mongo-client';
+import { getActiveSession } from '../../shared/persistence/mongo-transaction';
 import { decryptFields, encryptFields } from '../../shared/crypto/field-crypto';
 import { ApiToken } from './api-tokens.types';
 
@@ -15,7 +16,8 @@ function fromDb(doc: ApiToken | null): ApiToken | null {
 export class ApiTokensMongoRepository {
   private collection() {
     const collection = getDb().collection<ApiToken>('api_tokens');
-    if (!indexed) {
+    // Criar índice no meio de uma transação conflitaria com ela.
+    if (!indexed && !getActiveSession()) {
       indexed = true;
       // Não aguarda: criação de índice não deve bloquear a primeira operação.
       for (const key of [{ tokenHash: 1 }, { tenantId: 1, id: 1 }] as const) {
@@ -28,7 +30,7 @@ export class ApiTokensMongoRepository {
   }
 
   async create(token: ApiToken): Promise<void> {
-    await this.collection().insertOne(encryptFields({ ...token }, ENCRYPTED) as never);
+    await this.collection().insertOne(encryptFields({ ...token }, ENCRYPTED) as never, { session: getActiveSession() });
   }
 
   async findByHash(tokenHash: string): Promise<ApiToken | null> {
@@ -43,7 +45,7 @@ export class ApiTokensMongoRepository {
 
   async findAllByUser(userId: string, tenantId: string): Promise<ApiToken[]> {
     const docs = (await this.collection()
-      .find({ userId, tenantId }, { projection: { _id: 0 } })
+      .find({ userId, tenantId }, { projection: { _id: 0 }, session: getActiveSession() })
       .toArray()) as ApiToken[];
     return docs.map((doc) => decryptFields(doc, ENCRYPTED));
   }

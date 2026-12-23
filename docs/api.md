@@ -32,7 +32,7 @@ As rotas abaixo aceitam **só o cookie**: um token não cria, lista nem revoga t
 | Método | Rota | Body |
 |--------|------|------|
 | GET    | `/api-tokens` | — `[{ id, name, scopes, status, expiresAt, lastUsedAt, createdAt }]`, do mais novo para o mais antigo, com vencidos e revogados. `status`: `active`, `expired` ou `revoked` (inclui os derrubados por "sair de todos os dispositivos") |
-| POST   | `/api-tokens` | `{ name, expiresInDays?, scopes? }` — `name` até 60 caracteres; `expiresInDays` 30, 90 (padrão) ou 180; `scopes` com `read` (padrão) e/ou `propose`. Retorna `201 { token, apiToken }`; **`token` só aparece nesta resposta** |
+| POST   | `/api-tokens` | `{ name, expiresInDays?, scopes? }` — `name` até 60 caracteres; `expiresInDays` 30, 90 (padrão) ou 180; `scopes` com `read` (padrão) e/ou `propose`. Retorna `201 { token, apiToken }`; **`token` só aparece nesta resposta**. Até 10 tokens ativos por usuário (vencidos, revogados e derrubados não contam); acima disso, `409 apiToken.limitReached` com `params.max` |
 | DELETE | `/api-tokens/:id` | — revoga na hora; `204` também se já estava revogado; `404 apiToken.notFound` |
 
 O que cada escopo alcança (lista fechada em `backend/src/modules/api-tokens/api-token-routes.ts`; rota nova só entra se for escrita lá):
@@ -48,6 +48,7 @@ O que cada escopo alcança (lista fechada em `backend/src/modules/api-tokens/api
 | `403 auth.consentRequired` | Aceite das políticas pendente |
 | `403 auth.apiTokenRouteForbidden` | Rota fora da lista, inclusive `/auth/*` e rotas inexistentes |
 | `403 auth.apiTokenMissingScope` | Falta o escopo em `params.scope` |
+| `400 auth.apiTokenMonthTooFar` | `month`/`year` mais de 12 meses à frente (`params.max`): ler um mês gera os lançamentos fixos até ele. Só vale para tokens |
 | `429 common.rateLimited` | Mais de 60 requisições por minuto no token, ou mais de 20 tokens recusados por minuto no IP. Traz `Retry-After` |
 
 Auditoria: `api_token_created` e `api_token_revoked`; nos demais eventos, `details.tokenId` indica que a origem foi um token. Excluir a conta apaga os tokens; "zerar dados" não.

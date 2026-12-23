@@ -106,7 +106,7 @@ const tenantBootstrapService = new TenantBootstrapService(
   categoriesService,
 );
 export const authService = new AuthService(usersRepo);
-export const apiTokensService = new ApiTokensService(apiTokensRepo, authService);
+export const apiTokensService = new ApiTokensService(apiTokensRepo, authService, usersRepo);
 const creditCardsService = new CreditCardsService(
   creditCardsRepo,
   creditCardEntriesRepo,

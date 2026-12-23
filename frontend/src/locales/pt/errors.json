@@ -129,10 +129,12 @@
     "consentOutdated": "As políticas foram atualizadas. Recarregue a página para ver a versão nova.",
     "invalidApiToken": "Token inválido, vencido ou revogado. Crie outro em Configurações.",
     "apiTokenRouteForbidden": "Este token não tem acesso a esta operação.",
-    "apiTokenMissingScope": "Este token não tem a permissão necessária."
+    "apiTokenMissingScope": "Este token não tem a permissão necessária.",
+    "apiTokenMonthTooFar": "Um token só consulta até {{max}} meses à frente."
   },
   "apiToken": {
-    "notFound": "Token não encontrado"
+    "notFound": "Token não encontrado",
+    "limitReached": "Você já tem {{max}} tokens ativos. Revogue um para criar outro."
   },
   "category": {
     "notFound": "Categoria não encontrada",

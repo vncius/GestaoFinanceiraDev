@@ -240,6 +240,84 @@ describe('criar, listar e revogar (só com cookie)', () => {
   });
 });
 
+describe('limite de 10 tokens ativos', () => {
+  const tryCreate = (owner: Person) => request('POST', '/api-tokens', owner, { name: 'x' });
+  const fill = async (owner: Person, count = 10, input: Doc = {}) => {
+    const created = [];
+    for (let i = 0; i < count; i++) created.push(await createToken(owner, input));
+    return created;
+  };
+  const expectFull = async (owner: Person) => {
+    const res = await tryCreate(owner);
+    expect([res.status, res.body.code, res.body.params]).toEqual([409, 'apiToken.limitReached', { max: 10 }]);
+  };
+
+  it('recusa o 11º sem gravar nem auditar, e não afeta outro usuário', async () => {
+    const [ana, bia] = [await person(), await person()];
+    await fill(ana);
+    await expectFull(ana);
+    expect(await rows('api_tokens', { tenantId: ana.tenantId })).toHaveLength(10);
+    expect(await rows('audit_log', { tenantId: ana.tenantId, action: 'api_token_created' })).toHaveLength(10);
+    await createToken(bia);
+  });
+
+  it('revogar libera uma vaga', async () => {
+    const ana = await person();
+    const [first] = await fill(ana);
+    expect((await request('DELETE', `/api-tokens/${first.apiToken.id}`, ana)).status).toBe(204);
+    await createToken(ana);
+    await expectFull(ana);
+  });
+
+  it('vencer libera a vaga', async () => {
+    const ana = await person();
+    const [first] = await fill(ana, 1, { expiresInDays: 30 });
+    await fill(ana, 9);
+    await expectFull(ana);
+    vi.setSystemTime(Date.parse(first.apiToken.expiresAt as string));
+    await createToken(ana);
+    await expectFull(ana);
+  });
+
+  it('os derrubados por "sair de todos os dispositivos" não contam', async () => {
+    const ana = await person();
+    await fill(ana);
+    // Como se fossem de uma sessão anterior à atual.
+    await (await db('api_tokens')).updateMany({ userId: ana.id } as never, { $set: { sessionVersion: -1 } } as never);
+    await fill(ana);
+    await expectFull(ana);
+  });
+
+  it('criações simultâneas não passam do limite', async () => {
+    const ana = await person();
+    await fill(ana, 7);
+    const results = await Promise.all(Array.from({ length: 8 }, () => tryCreate(ana)));
+    expect(results.map((r) => r.status).sort()).toEqual([201, 201, 201, 409, 409, 409, 409, 409]);
+    issuedTokens.push(...results.filter((r) => r.status === 201).map((r) => r.body.token));
+    expect(await rows('api_tokens', { tenantId: ana.tenantId })).toHaveLength(10);
+  });
+
+  // Cada serviço tem a própria fila em memória, como dois processos: só o banco protege.
+  it.runIf(env.realMongo)('nem vindas de processos diferentes', async () => {
+    const { ApiTokensService } = await import('./modules/api-tokens/api-tokens.service');
+    const { ApiTokensMongoRepository } = await import('./modules/api-tokens/api-tokens.mongo-repository');
+    const { UsersMongoRepository } = await import('./modules/auth/users.mongo-repository');
+    const ana = await person();
+    await fill(ana, 7);
+    const owner = { userId: ana.id, tenantId: ana.tenantId, sessionVersion: 0 };
+    const results = await Promise.allSettled(
+      Array.from({ length: 8 }, () =>
+        new ApiTokensService(new ApiTokensMongoRepository(), {} as never, new UsersMongoRepository()).create(owner, {
+          name: 'x', expiresInDays: 90, scopes: ['read'],
+        }),
+      ),
+    );
+    const refused = results.flatMap((r) => (r.status === 'rejected' ? [r.reason.code] : []));
+    expect(refused).toEqual(Array(5).fill('apiToken.limitReached'));
+    expect(await rows('api_tokens', { tenantId: ana.tenantId })).toHaveLength(10);
+  });
+});
+
 describe('token recusado', () => {
   const expectInvalid = async (token: string, auth: Auth = {}) => {
     const res = await request('GET', '/accounts', { ...auth, token });
@@ -392,6 +470,49 @@ describe('lista fechada de rotas', () => {
       const res = await request('POST', `/proposals/x/${action}`, { token: onlyPropose }, {});
       expect(res.body.code).toBe('auth.apiTokenRouteForbidden');
     }
+  });
+});
+
+describe('mês pedido por um token', () => {
+  // Ler um mês gera os lançamentos fixos até ele: sem teto, um GET gravaria milhares.
+  async function withFixedPayment() {
+    const ana = await person();
+    const account = (await request('POST', '/accounts', ana, { name: 'Conta' })).body;
+    const now = new Date(Date.now()).toISOString();
+    await (await db('financial_transactions')).insertOne({
+      id: randomUUID(), tenantId: ana.tenantId, type: 'PAYMENT', description: 'Aluguel', amount: 1000,
+      sourceAccountId: account.id, targetAccountId: null, categoryId: null, expectedDate: now, actualDate: null,
+      status: 'PENDING', recurrence: 'FIXED', recurringGroupId: 'serie', recurringActive: true, createdAt: now, updatedAt: now,
+    } as never);
+    return { ana, token: (await createToken(ana)).token };
+  }
+  const count = async (owner: Person) => (await rows('financial_transactions', { tenantId: owner.tenantId })).length;
+  const at = (monthsAhead: number) => {
+    const d = new Date(Date.now());
+    const target = new Date(d.getFullYear(), d.getMonth() + monthsAhead, 1);
+    return `month=${target.getMonth() + 1}&year=${target.getFullYear()}`;
+  };
+
+  it('recusa além de 12 meses à frente, sem gravar nada, em qualquer rota e forma de escrever o ano', async () => {
+    const { ana, token } = await withFixedPayment();
+    for (const path of [
+      `/cash-flow?${at(13)}`, `/dashboard?${at(13)}`, `/reports/statement?${at(13)}`, `/credit-cards?${at(13)}`,
+      `/credit-cards/items?${at(13)}`, `/credit-cards/x/flow?${at(13)}`, '/dashboard?year=2030', '/credit-cards?year=2030',
+      '/cash-flow?month=1&year[]=2030', '/cash-flow?month=1&year=2.03e3', '/cash-flow?month=1&year=0x7EE',
+    ]) {
+      const res = await request('GET', path, { token });
+      expect([res.status, res.body?.code, res.body?.params], path).toEqual([400, 'auth.apiTokenMonthTooFar', { max: 12 }]);
+    }
+    expect(await count(ana)).toBe(1);
+  });
+
+  it('aceita até 12 meses à frente, e o cookie não muda', async () => {
+    const { ana, token } = await withFixedPayment();
+    expect((await request('GET', `/cash-flow?${at(12)}`, { token })).status).toBe(200);
+    expect(await count(ana)).toBe(13);
+    expect((await request('GET', '/cash-flow?month=1&year=2020', { token })).status).toBe(200);
+    expect((await request('GET', `/cash-flow?${at(13)}`, ana)).status).toBe(200);
+    expect(await count(ana)).toBe(14);
   });
 });
 

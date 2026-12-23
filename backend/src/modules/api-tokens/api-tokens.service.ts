@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { AppError } from '../../shared/errors/app-error';
+import { runInTransaction } from '../../shared/persistence/mongo-transaction';
 import { generateId } from '../../shared/utils/id.utils';
 import { AuthService } from '../auth/auth.service';
 import { User } from '../auth/auth.types';
+import { UsersMongoRepository } from '../auth/users.mongo-repository';
 import { ApiTokensMongoRepository } from './api-tokens.mongo-repository';
 import { CreateApiTokenInput } from './api-tokens.schemas';
 import { ApiToken, ApiTokenStatus, PublicApiToken } from './api-tokens.types';
@@ -11,6 +13,7 @@ import { ApiToken, ApiTokenStatus, PublicApiToken } from './api-tokens.types';
 const TOKEN_PATTERN = /^gfp_[A-Za-z0-9_-]{43}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LAST_USED_INTERVAL_MS = 5 * 60 * 1000;
+export const MAX_ACTIVE_API_TOKENS = 10;
 
 /** Quem está criando ou listando: a sessão do navegador já validada. */
 export interface ApiTokenOwner {
@@ -35,9 +38,13 @@ function toPublic(token: ApiToken, sessionVersion: number): PublicApiToken {
 }
 
 export class ApiTokensService {
+  /** Última criação em andamento de cada usuário. */
+  private readonly creating = new Map<string, Promise<unknown>>();
+
   constructor(
     private readonly repo: ApiTokensMongoRepository,
     private readonly authService: AuthService,
+    private readonly usersRepo: UsersMongoRepository,
   ) {}
 
   /** `token` só existe nesta resposta: o banco guarda apenas o hash. */
@@ -59,8 +66,36 @@ export class ApiTokensService {
       revokedAt: null,
       createdAt: new Date(now).toISOString(),
     };
-    await this.repo.create(apiToken);
+    await this.insertWithinLimit(apiToken);
     return { token, apiToken: toPublic(apiToken, owner.sessionVersion) };
+  }
+
+  /**
+   * Contar e gravar sem que criações simultâneas passem do limite. A fila em
+   * memória resolve num processo só, inclusive sem réplica (sem transação); o
+   * lockForApiToken resolve entre processos, como na troca de versão no deploy.
+   */
+  private async insertWithinLimit(apiToken: ApiToken): Promise<void> {
+    const { userId, tenantId, sessionVersion } = apiToken;
+    const insert = () =>
+      runInTransaction(async () => {
+        await this.usersRepo.lockForApiToken(userId);
+        const tokens = await this.repo.findAllByUser(userId, tenantId);
+        if (tokens.filter((t) => statusOf(t, sessionVersion) === 'active').length >= MAX_ACTIVE_API_TOKENS) {
+          throw new AppError('Limite de tokens ativos atingido', 409, 'apiToken.limitReached', {
+            max: MAX_ACTIVE_API_TOKENS,
+          });
+        }
+        await this.repo.create(apiToken);
+      });
+
+    const run = (this.creating.get(userId) ?? Promise.resolve()).then(insert, insert);
+    this.creating.set(userId, run);
+    try {
+      await run;
+    } finally {
+      if (this.creating.get(userId) === run) this.creating.delete(userId);
+    }
   }
 
   /** Do mais novo para o mais antigo, inclusive vencidos e revogados. */

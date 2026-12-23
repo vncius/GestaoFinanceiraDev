@@ -3,7 +3,11 @@ import { apiTokensService } from '../../container';
 import { requiredTokenScope } from '../../modules/api-tokens/api-token-routes';
 import { hasCurrentConsent } from '../../modules/auth/consent';
 import { AppError } from '../errors/app-error';
+import { monthKey } from '../utils/date.utils';
 import { apiTokenLimiter, invalidApiTokenLimiter } from './rate-limits';
+
+/** Até quantos meses à frente um token pode consultar. */
+const MAX_MONTHS_AHEAD = 12;
 
 const BEARER = /^Bearer(?:\s+(.*))?$/i;
 
@@ -46,6 +50,22 @@ export async function authenticateApiToken(token: string, req: Request, res: Res
   void apiTokensService.recordUse(apiToken);
 }
 
+/**
+ * Ler um mês gera os lançamentos fixos que faltam até ele, e o ano da query não
+ * tem teto: sem este limite, um GET com year=9999 gravaria milhares de registros
+ * com um token só de leitura. Converte como os schemas (z.coerce.number); valor
+ * inválido segue para o 400 deles, e o que falta vale o mês atual, como lá.
+ */
+function isMonthTooFar(query: Request['query']): boolean {
+  const now = new Date();
+  const [month, year] = [now.getUTCMonth() + 1, now.getUTCFullYear()];
+  const asked = monthKey(
+    query.month === undefined ? month : Number(query.month),
+    query.year === undefined ? year : Number(query.year),
+  );
+  return asked > monthKey(month, year) + MAX_MONTHS_AHEAD;
+}
+
 /** Logo após o authMiddleware: token só passa nas rotas da lista, com o escopo delas. */
 export function restrictApiToken(req: Request, _res: Response, next: NextFunction): void {
   if (!req.apiToken) {
@@ -59,6 +79,14 @@ export function restrictApiToken(req: Request, _res: Response, next: NextFunctio
   }
   if (!req.apiToken.scopes.includes(scope)) {
     next(new AppError('Este token não tem a permissão necessária', 403, 'auth.apiTokenMissingScope', { scope }));
+    return;
+  }
+  if (isMonthTooFar(req.query)) {
+    next(
+      new AppError(`Um token só consulta até ${MAX_MONTHS_AHEAD} meses à frente`, 400, 'auth.apiTokenMonthTooFar', {
+        max: MAX_MONTHS_AHEAD,
+      }),
+    );
     return;
   }
   next();
