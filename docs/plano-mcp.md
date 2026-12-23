@@ -32,7 +32,7 @@ Legenda: ⬜ pendente · 🟡 em andamento · ✅ concluída · ⏸ adiada
 | C0 | Plano registrado (este arquivo, link no `CLAUDE.md`) | — | ✅ | 2026-12-23 | ver git log |
 | C1 | Token pessoal no backend | C0 | ✅ | 2026-12-23 | ver git log |
 | C2 | Tela de tokens e política de privacidade | C1 | ✅ | 2026-12-23 | ver git log |
-| C3 | Servidor MCP local, só leitura | C1 | 🟡 | | |
+| C3 | Servidor MCP local, só leitura | C1 | ✅ | 2026-12-23 | ver git log |
 | C4 | Análises (`/insights`) | C3 | ⬜ | | |
 | C5 | Propostas no backend | C1 | ⬜ | | |
 | C6 | Tela de propostas e ferramentas de proposta no MCP | C3, C5 | ⬜ | | |
@@ -67,30 +67,25 @@ Legenda: ⬜ pendente · 🟡 em andamento · ✅ concluída · ⏸ adiada
 - O `backend-demo` não sobe: o Atlas recusa a senha do `backend/.env` (`bad auth`). Alternativa usada: MongoDB 8 descartável no Docker (`--replSet`), com `MONGODB_URI` e `MONGODB_DB_NAME=gestao_financeira_demo` numa entrada temporária do `launch.json`.
 - **Verificação concluída (2026-12-23)** num MongoDB descartável, com usuário fictício e sessão de teste: aceite da versão 2 e aba "Acesso do Claude" em desktop e 375px, claro e escuro, com textos em inglês e espanhol. Token ausente da URL, do `localStorage` e do console. Corrigido em `Settings.tsx`: em 375px, a aba ativa ficava fora da barra ao abrir pelo link direto. **Não confirmado:** a cópia real para a área de transferência, que o navegador embutido nega; testar num navegador comum.
 
-### C3 — em andamento (2026-12-23)
-Parou depois da base por limite de contexto da sessão. **Pronto e testado** (48 testes, `typecheck` e build verdes), em `mcp/src/`:
-- `config.ts` (endereço, HTTPS obrigatório, formato do token), `api-client.ts` (só `get`), `money.ts` (`centsToReais`, único conversor), `month.ts` (`resolveMonth`: "AAAA-MM", mês atual no fuso, no máximo 1 à frente, com o motivo no erro), `errors.ts` (`UserFacingError`, mensagem que pode ir ao chat).
+### C3 — 2026-12-23
+Pacote `mcp/` completo: `config.ts`, `api-client.ts` (só `get`), `money.ts` (`centsToReais`, único conversor), `month.ts` (`resolveMonth`), `errors.ts`, `api-types.ts` (só os campos lidos), `statement-items.ts` (lista única, filtros, totais), `server.ts` (instruções e as cinco ferramentas) e `index.ts` (stdio, log só em stderr). 66 testes. Uso em `mcp/README.md`; job `mcp` no CI.
 
-**SDK:** o plano citava `@modelcontextprotocol/sdk`, que virou a linha de manutenção (v1). Usado o v2 estável, `@modelcontextprotocol/server` 2.6.0, com Zod 4 (`^4.2.0` exigido) e ESM; `@modelcontextprotocol/client` só nos testes. Iniciar com `serveStdio(() => server)` de `@modelcontextprotocol/server/stdio`: segundo a documentação, atende também os clientes de protocolo anterior (não testado). `new StdioServerTransport()` + `connect` atende só os antigos. `inputSchema` recebe `z.object(...)`; `instructions` é opção do `McpServer`.
+**SDK:** o plano citava `@modelcontextprotocol/sdk`, que virou a linha de manutenção (v1). Usado o v2 estável, `@modelcontextprotocol/server`, com Zod 4 e ESM; `@modelcontextprotocol/client` só nos testes. `serveStdio` atendeu também um cliente do protocolo 2025-06-18.
 
-**Decisões da base:**
-- Os 90 s valem para a chamada inteira, incluindo a segunda tentativa. A segunda só ocorre em queda de conexão, 502, 503 e 504; nunca depois do tempo esgotado, nem em 4xx ou 500.
-- Redirecionamento só na mesma origem, até 3. O texto de erro da API não é repassado: só o status e o código.
-- **npm:** `npm install` do npm 10.9.2 falha neste pacote (`Cannot read properties of null (reading 'edgesOut')`, com o Vitest 4). O `package-lock.json` foi gerado com `npx npm@11 install --package-lock-only`; `npm ci` do npm 10 funciona (CI e README devem usar `npm ci`).
+**npm:** `npm install` do npm 10.9.2 falha neste pacote (`edgesOut`, com o Vitest 4). Usar `npm ci`; para mudar dependência, `npx npm@11 install --package-lock-only`.
 
-**Falta:**
-1. `src/index.ts` (stdio, log só em stderr) e as cinco ferramentas, com o pacote `build`/`start` em `dist/`.
-2. Testes das ferramentas (cliente e servidor em memória, API falsa): corte de listas, filtros, erro como `isError`, instruções. Os de dinheiro, HTTPS, redirecionamento, 401, 403, 429 e tempo esgotado já existem na base.
-3. Teste real num MongoDB descartável.
-4. `mcp/README.md`, CI, Comandos do `CLAUDE.md` e `CHANGELOG.md` (`.gitignore` já cobre).
+**Decisões e desvios:**
+- Os 90 s valem para a chamada inteira, com a segunda tentativa, que só ocorre em queda de conexão, 502, 503 e 504. Redirecionamento só na mesma origem. O texto de erro da API não é repassado: só o status e o código.
+- `listar_contas` usa só `/dashboard`: a lista já traz todas as contas ativas com ID e saldo, e `/accounts` não acrescentaria nada.
+- `extrato_do_mes`: `limite` padrão 100, máximo 300. Totais por tipo e sentido, calculados antes do corte e já filtrados. Categoria por nome exato, sem acento: a API não traz o ID. Compra de cartão tem sinal (estorno negativo); os demais tipos usam `sentido`.
+- `fatura_do_cartao` sem `cartaoId` lista os cartões: nenhuma outra ferramenta dá esse ID.
+- `resumo_do_mes`: `saldoDeHoje` é sempre o de hoje; `realizado.saldoReais` é o do mês pedido. Vencimentos são os dos próximos 15 dias, no máximo 50. O previsto de mês futuro acumula desde o atual.
 
-**Desenho sugerido para as ferramentas** (visto no código da API):
-- Resposta em JSON compacto num bloco de texto, valores em campos `...Reais`, `readOnlyHint`, sem IDs de lançamento (a C6 vai precisar deles para `propor_baixa` e `propor_edicao`).
-- `GET /accounts` não traz saldo: vem de `/dashboard` (`accounts.list`, saldo de hoje, não do mês pedido). `GET /accounts` e `/categories` só trazem os ativos.
-- `resumo_do_mes`: usar `monthSummary` como o Início faz (`summarizeMonth` no frontend). Saiu = `paidPayments + paidExtraExpenses + paidCreditCardInvoices`; pendente do mês = `pendingIncome`/`pendingExpenses`/`pendingSavings`. Não usar `expected*` como pendente do mês: são acumulados. Categorias e evolução são só o realizado.
-- `extrato_do_mes`: lista única com tipo, filtros por tipo, categoria e texto sem acento, e totais por tipo calculados antes do corte. As compras já estão dentro do total da fatura: não somar as duas. `StatementLine` e as compras trazem só o nome da categoria, não o ID. Sem conta, transferências entre contas comuns ficam de fora.
-- `fatura_do_cartao`: nenhuma outra ferramenta dá o ID do cartão; sem `cartaoId`, devolver a lista de `GET /credit-cards` (passar `month` e `year`, porque ela também gera parcelas fixas). Em `/flow`, tirar da lista de compras as entradas `PAYMENT` e juntar parcela e compra por `creditCardEntryId`; os totais estão em `summary`.
-- Teste real: `server.ts` importa `dotenv/config`, então definir `DOTENV_CONFIG_PATH` com um arquivo inexistente, além de todas as variáveis; Mongo com `--replSet`; portas a partir de 3200.
+**Teste real:** servidor compilado por stdio, backend local e MongoDB descartável (removido depois), dados do `seed-demo` mais uma reserva com uma transferência feita e outra pendente. Três meses × todas as contas, uma conta e a reserva, mais as faturas: 136 comparações com a API pelo cookie, lida com o `summarizeMonth` do frontend, sem diferença. Token revogado dá a mensagem certa. **Não testado:** dentro do Claude Code e do Claude Desktop, nem contra o Render.
+
+**Para a C4:** registrar a ferramenta em `server.ts` com `answer`, `cut`, `annotations` e `centsToReais`, e os tipos em `api-types.ts`. Valores sempre em campos `...Reais`. Rota nova precisa entrar na lista permitida ao token (C1). O teste em memória (`connect` em `server.test.ts`) aceita rotas falsas.
+**Para a C6:** as respostas não trazem ID de lançamento, que `propor_baixa` e `propor_edicao` vão precisar. O cliente só tem `get`. As instruções e o README dizem "só para leitura": mudar junto.
+**Para repetir o teste real:** `DOTENV_CONFIG_PATH` com arquivo inexistente e todas as variáveis definidas, incluindo `AI_PROVIDER`, `AI_MODEL` e `AI_API_KEY` fictícias (o backend não sobe sem elas); Mongo com `--replSet`.
 
 ## 1. Pedido
 

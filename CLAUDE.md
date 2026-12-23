@@ -10,7 +10,7 @@ Ao pedir para "continuar o plano", "seguir para a próxima etapa" ou citar uma e
 - **Imposto sobre NF ("Imposto a pagar")** — [`docs/plano-imposto-nf.md`](docs/plano-imposto-nf.md) (I0–I9; execução em chats separados, ver seção 7 do plano).
 - **Relatório do extrato (Excel e PDF)** — [`docs/plano-relatorio-extrato.md`](docs/plano-relatorio-extrato.md) (R0–R5 concluídas; falta a verificação manual anotada nas Notas da R5).
 - **Organização do dia a dia (contas, reservas e Movimentações)** — [`docs/analise-organizacao/2-proposta.md`](docs/analise-organizacao/2-proposta.md) (etapas 1–7 implementadas; andamento na tabela Status).
-- **MCP (usar o Claude com os dados do app)** — [`docs/plano-mcp.md`](docs/plano-mcp.md) (C0–C7; C1 e C2 concluídas; próxima: C3, em 🟡 com a base pronta em `mcp/`, faltam as ferramentas, ver Notas; escrita só por proposta confirmada no app, ADR 0003).
+- **MCP (usar o Claude com os dados do app)** — [`docs/plano-mcp.md`](docs/plano-mcp.md) (C0–C7; C1 a C3 concluídas; próxima: C4; escrita só por proposta confirmada no app, ADR 0003).
 
 ## Backlog
 
@@ -20,6 +20,7 @@ Ideias para depois (fora do plano atual): [`docs/backlog.md`](docs/backlog.md).
 
 - Frontend: `cd frontend && npm run build` (inclui `tsc`) · `npm test`
 - Backend: `cd backend && npm run typecheck` · `npm test`
+- MCP: `cd mcp && npm run typecheck` · `npm run build` · `npm test` (instalar com `npm ci`; uso em [`mcp/README.md`](mcp/README.md))
 - Dev servers: `.claude/launch.json` (`backend` :3100, `frontend` :3101)
 - Docker apontando para produção (http://localhost:8080): `docker compose --env-file <arquivo do usuário> up -d --build` — passo a passo no README ("Rodando com Docker"). O arquivo de variáveis de produção é do usuário e fica fora do projeto: nunca ler. Logs: `docker logs gestao-financeira-backend-1` (`docker compose logs` exige o `--env-file`).
 

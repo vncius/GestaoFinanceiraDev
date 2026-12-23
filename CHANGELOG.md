@@ -6,6 +6,9 @@ Este arquivo começou a ser mantido nesta sessão; histórico anterior a ele só
 
 ## [Unreleased]
 
+### Adicionado — Servidor MCP local (C3)
+- Pacote `mcp/`: o Claude Code e o Claude Desktop consultam contas, categorias, resumo do mês, extrato e fatura do cartão, só para leitura, com o token criado em "Acesso do Claude". Valores em reais, listas longas cortadas com aviso. Instalação em `mcp/README.md`.
+
 ### Adicionado — Acesso do Claude (MCP, C2)
 - Configurações → "Acesso do Claude": criar token só de leitura (30, 90 ou 180 dias), copiar uma única vez, ver situação e último uso, revogar.
 - Política de Privacidade e Termos de Uso passam a descrever este uso (versão 2): todos os usuários verão a tela de aceite de novo.
