@@ -422,7 +422,7 @@ describe('lista fechada de rotas', () => {
     'GET /cash-flow', 'GET /cash-flow/invoice-tax/:id',
     'GET /categories', 'GET /categories/:id',
     'GET /credit-cards', 'GET /credit-cards/:id/flow', 'GET /credit-cards/items',
-    'GET /dashboard', 'GET /reports/statement',
+    'GET /dashboard', 'GET /insights/categories', 'GET /reports/statement',
   ];
 
   it('com todos os escopos, o token alcança exatamente as rotas de leitura; o resto responde 403', async () => {
@@ -471,6 +471,32 @@ describe('lista fechada de rotas', () => {
       const res = await request('POST', `/proposals/x/${action}`, { token: onlyPropose }, {});
       expect(res.body.code).toBe('auth.apiTokenRouteForbidden');
     }
+  });
+});
+
+describe('análises (/insights)', () => {
+  it('categorias: cookie e token de leitura leem o próprio tenant; sem `read`, 403; `months` inválido, 400; nada é gravado', async () => {
+    const [ana, bia] = [await person(), await person()];
+    const last = new Date(Date.now());
+    last.setUTCDate(0); // último dia do mês anterior
+    await (await db('financial_transactions')).insertOne({
+      id: randomUUID(), tenantId: ana.tenantId, type: 'PAYMENT', description: 'Aluguel', amount: 1000,
+      sourceAccountId: 'x', targetAccountId: null, categoryId: null, expectedDate: last.toISOString(), actualDate: null,
+      status: 'PAID', recurrence: 'FIXED', recurringGroupId: 'serie', recurringActive: true, createdAt: '', updatedAt: '',
+    } as never);
+    const path = '/insights/categories?months=3';
+    const { token } = await createToken(ana);
+
+    for (const auth of [{ token }, ana]) {
+      const res = await request('GET', path, auth);
+      expect([res.status, res.body.total.byMonth]).toEqual([200, [1000]]);
+    }
+    const other = await request('GET', path, { token: (await createToken(bia)).token });
+    expect([other.status, other.body.total.byMonth]).toEqual([200, []]);
+    const denied = await request('GET', path, { token: (await createToken(ana, { scopes: ['propose'] })).token });
+    expect([denied.status, denied.body.code]).toEqual([403, 'auth.apiTokenMissingScope']);
+    expect((await request('GET', '/insights/categories?months=13', { token })).status).toBe(400);
+    expect(await rows('financial_transactions', { tenantId: ana.tenantId })).toHaveLength(1);
   });
 });
 

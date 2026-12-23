@@ -6,6 +6,9 @@ Este arquivo começou a ser mantido nesta sessão; histórico anterior a ele só
 
 ## [Unreleased]
 
+### Adicionado — Análises (C4, em andamento)
+- `GET /insights/categories`: gasto por categoria mês a mês, média e variação do último mês fechado, com o mesmo critério do Dashboard e sem gravar nada. O mês em andamento aparece à parte.
+
 ### Adicionado — Servidor MCP local (C3)
 - Pacote `mcp/`: o Claude Code e o Claude Desktop consultam contas, categorias, resumo do mês, extrato e fatura do cartão, só para leitura, com o token criado em "Acesso do Claude". Valores em reais, listas longas cortadas com aviso. Instalação em `mcp/README.md`.
 

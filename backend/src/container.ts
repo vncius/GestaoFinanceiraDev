@@ -38,6 +38,7 @@ import { CreditCardInvoiceImportService } from './modules/credit-cards/credit-ca
 import { CashFlowService } from './modules/cash-flow/cash-flow.service';
 import { TransfersService } from './modules/transfers/transfers.service';
 import { DashboardService } from './modules/dashboard/dashboard.service';
+import { InsightsService } from './modules/insights/insights.service';
 import { BackupService } from './modules/backup/backup.service';
 import { ReportsService } from './modules/reports/reports.service';
 import { OnboardingService } from './modules/onboarding/onboarding.service';
@@ -60,6 +61,7 @@ import { CreditCardInvoiceImportController } from './modules/credit-cards/credit
 import { CashFlowController } from './modules/cash-flow/cash-flow.controller';
 import { TransfersController } from './modules/transfers/transfers.controller';
 import { DashboardController } from './modules/dashboard/dashboard.controller';
+import { InsightsController } from './modules/insights/insights.controller';
 import { BackupController } from './modules/backup/backup.controller';
 import { ReportsController } from './modules/reports/reports.controller';
 import { OnboardingController } from './modules/onboarding/onboarding.controller';
@@ -140,6 +142,13 @@ const dashboardService = new DashboardService(
   creditCardEntriesRepo,
   creditCardInstallmentsRepo,
 );
+const insightsService = new InsightsService(
+  transactionsRepo,
+  creditCardInvoicesRepo,
+  creditCardInstallmentsRepo,
+  creditCardEntriesRepo,
+  categoriesRepo,
+);
 const reportsService = new ReportsService(
   cashFlowService,
   dashboardService,
@@ -215,6 +224,7 @@ export const controllers = {
   cashFlow: new CashFlowController(cashFlowService),
   transfers: new TransfersController(transfersService),
   dashboard: new DashboardController(dashboardService),
+  insights: new InsightsController(insightsService),
   backup: new BackupController(backupService),
   reports: new ReportsController(reportsService),
   onboarding: new OnboardingController(

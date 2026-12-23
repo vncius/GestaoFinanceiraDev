@@ -33,7 +33,7 @@ Legenda: ⬜ pendente · 🟡 em andamento · ✅ concluída · ⏸ adiada
 | C1 | Token pessoal no backend | C0 | ✅ | 2026-12-23 | ver git log |
 | C2 | Tela de tokens e política de privacidade | C1 | ✅ | 2026-12-23 | ver git log |
 | C3 | Servidor MCP local, só leitura | C1 | ✅ | 2026-12-23 | ver git log |
-| C4 | Análises (`/insights`) | C3 | ⬜ | | |
+| C4 | Análises (`/insights`) | C3 | 🟡 | | |
 | C5 | Propostas no backend | C1 | ⬜ | | |
 | C6 | Tela de propostas e ferramentas de proposta no MCP | C3, C5 | ⬜ | | |
 | C7 | MCP remoto (claude.ai e celular) | C6 | ⏸ | | |
@@ -86,6 +86,29 @@ Pacote `mcp/` completo: `config.ts`, `api-client.ts` (só `get`), `money.ts` (`c
 **Para a C4:** registrar a ferramenta em `server.ts` com `answer`, `cut`, `annotations` e `centsToReais`, e os tipos em `api-types.ts`. Valores sempre em campos `...Reais`. Rota nova precisa entrar na lista permitida ao token (C1). O teste em memória (`connect` em `server.test.ts`) aceita rotas falsas.
 **Para a C6:** as respostas não trazem ID de lançamento, que `propor_baixa` e `propor_edicao` vão precisar. O cliente só tem `get`. As instruções e o README dizem "só para leitura": mudar junto.
 **Para repetir o teste real:** `DOTENV_CONFIG_PATH` com arquivo inexistente e todas as variáveis definidas, incluindo `AI_PROVIDER`, `AI_MODEL` e `AI_API_KEY` fictícias (o backend não sobe sem elas); Mongo com `--replSet`.
+
+### C4 — em andamento (2026-12-23)
+**Situação:** `/insights/categories` pronta e testada. Faltam `/insights/recurring` e `/insights/projection` no backend, e todas as ferramentas do MCP. A sessão parou depois da primeira rota pelo limite de contexto combinado (150 mil tokens).
+
+**Feito:** módulo `backend/src/modules/insights/`; contrato em [`api.md`](api.md#insights). A soma por categoria saiu do `DashboardService` para `dashboard/category-expenses.utils.ts` (`expensesByCategory`), usada pelos dois. O `InsightsService` lê os repositórios direto, sem `loadDataset`.
+
+**Critérios de `/insights/categories`:**
+- `months` conta só meses fechados (1 a 12, padrão 6); o mês em andamento vem além deles.
+- A média inclui o último mês fechado, e a variação é contra essa média (leitura literal da 4.4). Com um mês fechado só, a variação é `null`.
+- Meses antes do primeiro gasto pago da janela ficam fora da média; mês vazio depois dele vale zero.
+- Como no Dashboard, só conta o que foi pago, inclusive direto de uma reserva. Um mês fechado com conta ou fatura ainda sem baixa aparece menor do que foi.
+
+**Para `/insights/recurring` e `/insights/projection`** (visto no código, ainda não implementado):
+- As três rotas já estão em `api-token-routes.ts`. Em `READABLE` (`api-tokens.http.test.ts`) só entra rota que existe: acrescentar cada uma ao criá-la, e repetir para ela o teste "análises (/insights)".
+- Entradas e gastos fixos: `groupFixedSeries`; a série continua se `latest.recurringActive`. O próximo mês copia `latest`, no dia de `anchor`, a partir do mês seguinte ao de `latest`: assim nada já gerado se repete. A regra está dentro de `ensureFixedTransactions`; extrair a parte pura e usar nos dois lugares.
+- Parcela em conta: também é `FIXED`, mas com `recurringActive: false`, `installmentNumber` e `totalInstallments`. Já nasce toda gravada: não gerar nada. O término é a última ocorrência.
+- Transferência fixa: `groupTransferSeries` e `buildOccurrence` já são puras. Gerar de `lastKey + 1` em diante, só com `active`, com algum par completo e com as duas contas ativas (como `ensureMonthlyTransfers`). No saldo livre só pesa a que envolve reserva ou conta fora do app.
+- Cartão: a compra parcelada já tem todas as parcelas e faturas gravadas. Compra `FIXED` só existe até o último mês aberto na tela: somar `entry.totalAmount` à fatura de cada mês seguinte ao último (contando parcelas canceladas), só com `entry.active` e cartão ativo, pagando pela conta padrão do cartão. O `loadDataset` **não** gera essas compras: o previsto de Movimentações as omite até o cartão ser aberto no mês, e a projeção vai diferir dele por isso.
+- Imposto sobre NF: `syncInvoiceTax` cria a despesa ao gerar uma NF fixa. A projeção precisa somar o imposto das NFs calculadas em memória (`calcInvoiceTax`, `invoiceTaxDueDate`), sem repetir a despesa que já existe, ou o saldo sai otimista.
+- Saldo: montar em memória um `CashFlowDataset` com as ocorrências e passá-lo a `getConsolidatedCashFlow(tenantId, mês, ano, dataset)`, que com `dataset` não lê nem grava. `summary.projectedBalance` já exclui as reservas e acumula do mês atual ao pedido.
+- **Atrasados:** `projectedBalance` ignora pendências de meses anteriores ao atual. Manter o critério e devolvê-las num campo à parte.
+
+**Para a sessão do MCP:** só `comparar_categorias` já tem rota. Converter centavos para `...Reais`; avisar que `currentMonth` é parcial; tratar `null` em média e variação como "sem histórico suficiente", nunca como zero.
 
 ## 1. Pedido
 

@@ -5,7 +5,7 @@ import {
 } from '../financial-transactions/financial-transactions.types';
 import { CreditCardEntriesRepository } from '../credit-cards/credit-cards.repository';
 import { CreditCardInstallmentsRepository } from '../credit-cards/credit-cards.repository';
-import { CardEntryType, CreditCardInvoice, InstallmentStatus, InvoiceStatus } from '../credit-cards/credit-cards.types';
+import { CreditCardInvoice, InvoiceStatus } from '../credit-cards/credit-cards.types';
 import { CategoriesRepository } from '../categories/categories.repository';
 import {
   AlertSeverity,
@@ -18,6 +18,7 @@ import {
   UpcomingDue,
 } from './dashboard.types';
 import { DashboardQuery } from './dashboard.schemas';
+import { expensesByCategory, UNCATEGORIZED } from './category-expenses.utils';
 import { CashFlowService } from '../cash-flow/cash-flow.service';
 import { CashFlowDataset } from '../cash-flow/cash-flow.types';
 import { isReserve, reservesHeldIn } from '../accounts/reserve.utils';
@@ -78,7 +79,6 @@ export class DashboardService {
 
     const cardMap = new Map(allCards.map((c) => [c.id, c]));
     const categoryMap = new Map(allCategories.map((c) => [c.id, c]));
-    const cardEntryMap = new Map(allCardEntries.map((e) => [e.id, e]));
     const activeAccounts = allAccounts.filter((a) => a.active);
 
     const invoicePayerAccountId = (inv: CreditCardInvoice): string | null =>
@@ -313,45 +313,16 @@ export class DashboardService {
       incomeByCategory.set(key, (incomeByCategory.get(key) ?? 0) + t.amount);
     }
 
-    const expensesByCategory = new Map<string, number>();
-    for (const t of allTransactions) {
-      if (t.status !== TransactionStatus.PAID) continue;
-      if (
-        t.type !== TransactionType.PAYMENT &&
-        t.type !== TransactionType.EXTRA_EXPENSE
-      )
-        continue;
-      if (!matchesScope(t.sourceAccountId)) continue;
-      if (t.expectedDate.slice(0, 7) !== currentYM) continue;
-      const key = t.categoryId ?? '';
-      expensesByCategory.set(key, (expensesByCategory.get(key) ?? 0) + t.amount);
-    }
-
-    // Lançamentos de fatura de cartão são atribuídos à categoria do lançamento
-    // original (expenseCategoryId), não a um bucket genérico de "cartão".
-    const paidInvoiceIds = new Set(
-      allInvoices
-        .filter(
-          (inv) =>
-            inv.status === InvoiceStatus.PAID &&
-            matchesScope(invoicePayerAccountId(inv)) &&
-            inv.month === month &&
-            inv.year === year,
-        )
-        .map((inv) => inv.id),
+    const expenseTotals = expensesByCategory(
+      {
+        transactions: allTransactions.filter((t) => matchesScope(t.sourceAccountId)),
+        invoices: allInvoices.filter((inv) => matchesScope(invoicePayerAccountId(inv))),
+        installments: allInstallments,
+        entries: allCardEntries,
+      },
+      month,
+      year,
     );
-    for (const inst of allInstallments) {
-      if (!inst.creditCardInvoiceId || !paidInvoiceIds.has(inst.creditCardInvoiceId))
-        continue;
-      if (inst.status === InstallmentStatus.CANCELED) continue;
-      const entry = cardEntryMap.get(inst.creditCardEntryId);
-      // PAYMENT é o crédito interno do pagamento da fatura, não uma
-      // despesa — excluído do breakdown (senão corrompe o total com um
-      // valor negativo sem categoria de despesa real).
-      if (entry?.entryType === CardEntryType.PAYMENT) continue;
-      const key = entry?.expenseCategoryId ?? '';
-      expensesByCategory.set(key, (expensesByCategory.get(key) ?? 0) + inst.amount);
-    }
 
     const toBreakdownItems = (
       byCategory: Map<string, number>,
@@ -370,10 +341,10 @@ export class DashboardService {
 
     const categoryBreakdown = {
       income: toBreakdownItems(incomeByCategory, (key) =>
-        key === '' ? 'Sem categoria' : categoryMap.get(key)?.name ?? 'Sem categoria',
+        categoryMap.get(key)?.name ?? UNCATEGORIZED,
       ),
-      expenses: toBreakdownItems(expensesByCategory, (key) =>
-        key === '' ? 'Sem categoria' : categoryMap.get(key)?.name ?? 'Sem categoria',
+      expenses: toBreakdownItems(expenseTotals, (key) =>
+        categoryMap.get(key)?.name ?? UNCATEGORIZED,
       ),
     };
 

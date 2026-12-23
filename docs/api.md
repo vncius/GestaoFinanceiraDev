@@ -18,6 +18,7 @@ Valores monetários são sempre inteiros em centavos, tanto no corpo das requisi
 - [Transfers](#transfers)
 - [Credit Cards](#credit-cards)
 - [Dashboard](#dashboard)
+- [Insights](#insights)
 - [Reports](#reports)
 - [Backup](#backup)
 
@@ -39,7 +40,7 @@ O que cada escopo alcança (lista fechada em `backend/src/modules/api-tokens/api
 
 | Escopo | Rotas |
 |---|---|
-| `read` | Os `GET` de `/accounts`, `/account-types`, `/categories`, `/cash-flow`, `/credit-cards` e `/dashboard`; `GET /reports/statement` (sem o XLSX); `GET /insights/categories`, `/insights/recurring` e `/insights/projection` (previstas, C4) |
+| `read` | Os `GET` de `/accounts`, `/account-types`, `/categories`, `/cash-flow`, `/credit-cards` e `/dashboard`; `GET /reports/statement` (sem o XLSX); `GET /insights/categories`; `/insights/recurring` e `/insights/projection` (previstas, C4) |
 | `propose` | `POST /proposals`, `GET /proposals`, `GET /proposals/:id` (previstas, C5) |
 
 | Resposta | Quando |
@@ -185,6 +186,24 @@ Agregações para a tela inicial (saldos, resumo do mês, alertas, vencimentos p
 | Método | Rota         | Query |
 |--------|--------------|-------|
 | GET    | `/dashboard`   | `?month=&year=&upcomingDays=` (default 15) `&evolutionMonths=` (default 6) `&accountId=` — todos opcionais, exceto `accountId` quando `settings.dashboardScope === 'ACCOUNT'` (`400 dashboard.accountRequired` se faltar). Em `CONSOLIDATED` (default), `monthSummary`/`upcomingDues`/`alerts`/`monthlyEvolution`/`categoryBreakdown` somam todas as contas ativas e encerradas; em `ACCOUNT`, são só da conta informada. `accounts` traz `list` (com `isReserve`, `heldInAccountId` e `reserved`, o que está guardado naquela conta), `freeBalance`, `reservedBalance` e `totalBalance` (soma dos dois): sem `accountId`, de todas as contas ativas; com ele, da conta e das reservas guardadas nela. `upcomingDues` inclui transferências pendentes (`SAVING` = guardar, `TRANSFER` = entre contas comuns). |
+
+## Insights
+
+Análises prontas, só leitura: nenhuma rota daqui grava, nem gera lançamentos fixos. O mês em andamento é o do cabeçalho `X-Time-Zone`.
+
+| Método | Rota | Query / resposta |
+|--------|------|------------------|
+| GET    | `/insights/categories` | `?months=` (1 a 12, padrão 6): meses fechados a comparar. Retorna `{ closedMonths: [{ month, year }], currentMonth: { month, year }, total, categories }`. |
+
+`total` e cada item de `categories` (que tem também `categoryId`, ou `null`, e `categoryName`) trazem, em centavos:
+
+- `byMonth`: gasto de cada mês de `closedMonths`, na mesma ordem (do mais antigo ao mais recente).
+- `currentMonth`: gasto do mês em andamento, parcial. Não entra na média nem na variação.
+- `average`: média de `byMonth`; `null` sem mês fechado.
+- `variation`: último mês fechado menos a média (que inclui esse mês); `null` com menos de dois meses fechados.
+- `variationPercent`: a mesma variação em %, com uma casa; `null` também quando a média não é positiva.
+
+`closedMonths` começa no primeiro mês da janela com gasto pago e pode ter menos meses do que o pedido. O critério é o de `categoryBreakdown.expenses` do Dashboard: só o que foi pago, pelo mês previsto, em todas as contas e reservas; compras do cartão na categoria delas, no mês da fatura, só depois de paga.
 
 ## Reports
 
