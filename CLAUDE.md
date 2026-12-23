@@ -9,6 +9,7 @@ Ao pedir para "continuar o plano", "seguir para a próxima etapa" ou citar uma e
 
 - **Imposto sobre NF ("Imposto a pagar")** — [`docs/plano-imposto-nf.md`](docs/plano-imposto-nf.md) (I0–I9; execução em chats separados, ver seção 7 do plano).
 - **Relatório do extrato (Excel e PDF)** — [`docs/plano-relatorio-extrato.md`](docs/plano-relatorio-extrato.md) (R0–R5 concluídas; falta a verificação manual anotada nas Notas da R5).
+- **Organização do dia a dia (contas, reservas e Movimentações)** — [`docs/analise-organizacao/2-proposta.md`](docs/analise-organizacao/2-proposta.md) (etapas 1–7 implementadas; andamento na tabela Status).
 
 ## Backlog
 

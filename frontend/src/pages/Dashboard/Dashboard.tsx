@@ -14,12 +14,15 @@ import {
   Printer,
   ChevronDown,
   ChevronUp,
+  ArrowLeftRight,
   ArrowRight,
+  AlertTriangle,
 } from 'lucide-react';
 import { useMonth } from '../../contexts/MonthContext';
 import { useAccount } from '../../contexts/AccountContext';
 import { DashboardService } from '../../services/dashboard.service';
 import {
+  Account,
   AccountBalance,
   CategoryBreakdownItem,
   MonthlyEvolutionItem,
@@ -30,7 +33,9 @@ import { PageLoading } from '../../components/ui/LoadingSpinner';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { formatCurrency } from '../../utils/money';
 import { formatDate, formatMonthYear, formatMonthYearShort, lastDayOfMonthISO } from '../../utils/date';
-import { MonthSummaryView, projectionRange, summarizeMonth } from '../../utils/month-summary';
+import { MonthSummaryView, projectionRange, reserveLines, summarizeMonth } from '../../utils/month-summary';
+import { isClosedAccount, isReserveAccount } from '../../utils/accounts';
+import { ReserveBalanceModal, ReserveBalanceScreen } from '../../components/reserve/ReserveBalanceModal';
 import { getAdvancedDetails } from '../../hooks/useAdvancedDetails';
 import { categoryFocusHref } from '../CashFlow/movements';
 
@@ -58,15 +63,140 @@ function monthTense(month: number, year: number): MonthTense {
 
 // ── 1. Destaque: saldo (rótulo depende do mês — D3) ─────────────────────────────
 
-function BalanceHero({ v, month, year }: { v: MonthSummaryView; month: number; year: number }) {
+const amountColor = (amount: number) => (amount < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-800 dark:text-gray-100');
+
+// Com reservas: o livre de cada conta comum, o que está reservado e o total.
+// Numa conta só, o total é o que está no banco nela.
+function FreeSplit({ regular, reserved, total, allAccounts }: {
+  regular: AccountBalance[];
+  reserved: number;
+  total: number;
+  allAccounts: boolean;
+}) {
+  const { t } = useTranslation('dashboard');
+  return (
+    <dl className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-700 space-y-1.5 text-sm">
+      {allAccounts && regular.map((a) => (
+        <div key={a.id} className="flex items-start justify-between gap-3">
+          <dt className="min-w-0 text-gray-600 dark:text-gray-300">
+            <span className="block truncate">{a.name}</span>
+            {a.reserved !== 0 && (
+              <span className="block text-xs text-gray-400 dark:text-gray-500">
+                {t('hero.accountSplit', { bank: formatCurrency(a.balance + a.reserved), reserved: formatCurrency(a.reserved) })}
+              </span>
+            )}
+          </dt>
+          <dd className={`shrink-0 font-semibold ${amountColor(a.balance)}`}>{formatCurrency(a.balance)}</dd>
+        </div>
+      ))}
+      <div className={`flex justify-between gap-3 ${allAccounts ? 'pt-2 border-t border-gray-100 dark:border-gray-700' : ''}`}>
+        <dt className="text-gray-600 dark:text-gray-300">{t('hero.reserved')}</dt>
+        <dd className={`font-semibold ${amountColor(reserved)}`}>{formatCurrency(reserved)}</dd>
+      </div>
+      <div className="flex justify-between gap-3">
+        <dt className="text-gray-600 dark:text-gray-300">{allAccounts ? t('hero.total') : t('hero.inBank')}</dt>
+        <dd className={`font-semibold ${amountColor(total)}`}>{formatCurrency(total)}</dd>
+      </div>
+    </dl>
+  );
+}
+
+function NegativeFreeAlerts({ accounts }: { accounts: AccountBalance[] }) {
+  const { t } = useTranslation('dashboard');
+  return (
+    <>
+      {accounts.filter((a) => a.balance < 0).map((a) => (
+        <p
+          key={a.id}
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"
+        >
+          <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+          {t('hero.negativeFree', { account: a.name, amount: formatCurrency(a.balance) })}
+        </p>
+      ))}
+    </>
+  );
+}
+
+function ReservesCard({ reserves, accounts }: { reserves: AccountBalance[]; accounts: Account[] }) {
+  const { t } = useTranslation('dashboard');
+  const [target, setTarget] = useState<{ account: Account; screen: ReserveBalanceScreen } | null>(null);
+  const accountNames = new Map(accounts.map((a) => [a.id, a.name]));
+  return (
+    <section className={`${CARD} p-5`}>
+      <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-2">{t('reserves.title')}</h2>
+      <ul className="divide-y divide-gray-100 dark:divide-gray-700">
+        {reserves.map((r) => {
+          const account = accounts.find((a) => a.id === r.id);
+          const holder = r.heldInAccountId ? accountNames.get(r.heldInAccountId) : undefined;
+          return (
+            <li key={r.id}>
+              <Link
+                to={`/cash-flow?reserve=${encodeURIComponent(r.id)}`}
+                title={t('reserves.open', { name: r.name })}
+                className="flex items-center gap-3 py-2.5 px-2 -mx-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
+              >
+                <PiggyBank size={16} className="shrink-0 text-teal-600 dark:text-teal-400" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm text-gray-800 dark:text-gray-100 truncate">{r.name}</span>
+                  <span className="block text-xs text-gray-400 dark:text-gray-500 truncate">
+                    {holder ? t('reserves.heldIn', { ns: 'common', account: holder }) : t('reserves.outside', { ns: 'common' })}
+                  </span>
+                </span>
+                <span className={`shrink-0 text-sm font-semibold ${amountColor(r.balance)}`}>{formatCurrency(r.balance)}</span>
+              </Link>
+              {account && (
+                <div className="flex gap-4 pb-2.5 pl-7 text-xs font-medium text-blue-600 dark:text-blue-400">
+                  {account.active && (
+                    <button
+                      type="button"
+                      aria-label={t('balanceUpdate.updateOf', { ns: 'common', name: r.name })}
+                      onClick={() => setTarget({ account, screen: { type: 'new' } })}
+                      className="hover:underline"
+                    >
+                      {t('balanceUpdate.update', { ns: 'common' })}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={t('balanceUpdate.historyOf', { ns: 'common', name: r.name })}
+                    onClick={() => setTarget({ account, screen: { type: 'history' } })}
+                    className="hover:underline"
+                  >
+                    {t('balanceUpdate.history', { ns: 'common' })}
+                  </button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {target && (
+        <ReserveBalanceModal account={target.account} initial={target.screen} onClose={() => setTarget(null)} />
+      )}
+    </section>
+  );
+}
+
+function BalanceHero({ v, month, year, free, split }: {
+  v: MonthSummaryView;
+  month: number;
+  year: number;
+  // Há reservas: o saldo é o dinheiro livre.
+  free: boolean;
+  // Divisão de hoje; só faz sentido no mês atual.
+  split?: React.ReactNode;
+}) {
   const { t, i18n } = useTranslation('dashboard');
   const tense = monthTense(month, year);
   const lastDay = formatDate(lastDayOfMonthISO(month, year));
   const range = projectionRange(month, year);
 
   // Mês futuro: o que importa é o previsto. Atual/passado: o já realizado.
+  const hero = free ? 'hero.free' : 'hero';
   const label =
-    tense === 'current' ? t('hero.today') : tense === 'past' ? t('hero.onDate', { date: lastDay }) : t('hero.projectedOnDate', { date: lastDay });
+    tense === 'current' ? t(`${hero}.today`) : tense === 'past' ? t(`${hero}.onDate`, { date: lastDay }) : t(`${hero}.projectedOnDate`, { date: lastDay });
   const value = tense === 'future' ? v.projectedBalance : v.balance;
 
   return (
@@ -76,7 +206,7 @@ function BalanceHero({ v, month, year }: { v: MonthSummaryView; month: number; y
         {formatCurrency(value)}
       </p>
       {tense === 'current' && (
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2" title={t('hero.projectedTooltip')}>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2" title={t(`${hero}.projectedTooltip`)}>
           {t('hero.projectedLine', { date: lastDay })}{' '}
           <span className={`font-semibold ${v.projectedBalance < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-800 dark:text-gray-100'}`}>
             {formatCurrency(v.projectedBalance)}
@@ -91,6 +221,7 @@ function BalanceHero({ v, month, year }: { v: MonthSummaryView; month: number; y
           })}
         </p>
       )}
+      {tense === 'current' && split}
     </section>
   );
 }
@@ -100,6 +231,8 @@ function BalanceHero({ v, month, year }: { v: MonthSummaryView; month: number; y
 function MonthResult({ v, month, year }: { v: MonthSummaryView; month: number; year: number }) {
   const { t } = useTranslation('dashboard');
   const result = v.income - v.expenses;
+  // O adiantado de outros meses fica só nos detalhes da análise completa.
+  const reserveNotes = reserveLines(v, 'realized').filter((l) => !l.key.startsWith('advance'));
   const cells = [
     { label: t('month.income'), value: v.income, color: 'text-green-700 dark:text-green-400', icon: <TrendingUp size={15} className="text-green-600" /> },
     { label: t('month.expenses'), value: v.expenses, color: 'text-red-600 dark:text-red-400', icon: <TrendingDown size={15} className="text-red-500" /> },
@@ -124,6 +257,11 @@ function MonthResult({ v, month, year }: { v: MonthSummaryView; month: number; y
           {t('month.betweenAccounts', { amount: formatCurrency(v.betweenAccounts) })}
         </p>
       )}
+      {reserveNotes.map(({ key, value }) => (
+        <p key={key} className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+          {t(`month.reserves.${key}`, { amount: formatCurrency(value) })}
+        </p>
+      ))}
     </section>
   );
 }
@@ -134,11 +272,20 @@ function DueRow({ due }: { due: UpcomingDue }) {
   const { t } = useTranslation('dashboard');
   const navigate = useNavigate();
   const { setMonthYear } = useMonth();
+  const { scopeAccountId, setAccountId, setViewAll } = useAccount();
   const isIncome = due.type === 'INCOME';
+  const isSaving = due.type === 'SAVING';
+  const isTransfer = due.type === 'TRANSFER';
+  const names = { from: due.sourceAccountName, to: due.targetAccountName };
 
   function open() {
     const [y, m] = due.dueDate.slice(0, 10).split('-').map(Number);
     setMonthYear(m, y);
+    // Entre contas comuns ela não aparece em "Todas as contas": abre a de origem.
+    if (isTransfer && scopeAccountId === null && due.sourceAccountId) {
+      setAccountId(due.sourceAccountId);
+      setViewAll(false);
+    }
     navigate('/cash-flow');
   }
 
@@ -158,18 +305,24 @@ function DueRow({ due }: { due: UpcomingDue }) {
           <TrendingUp size={14} className="text-green-500" />
         ) : due.type === 'CREDIT_CARD_INVOICE' ? (
           <CreditCard size={14} className="text-purple-500" />
+        ) : isSaving ? (
+          <PiggyBank size={14} className="text-teal-600 dark:text-teal-400" />
+        ) : isTransfer ? (
+          <ArrowLeftRight size={14} className="text-gray-400 dark:text-gray-500" />
         ) : (
           <TrendingDown size={14} className="text-orange-500" />
         )}
       </div>
       <div className="min-w-0 flex-1">
-        <p className="text-sm text-gray-800 dark:text-gray-100 truncate">{due.description}</p>
+        <p className="text-sm text-gray-800 dark:text-gray-100 truncate">{isSaving ? t('upcoming.saving', { name: due.targetAccountName }) : due.description}</p>
         <p className={`text-xs ${due.overdue ? 'text-red-600 dark:text-red-400 font-medium' : 'text-gray-400 dark:text-gray-500'}`}>
           {due.overdue ? t('upcoming.overdue', { date: formatDate(due.dueDate) }) : formatDate(due.dueDate)}
+          {isTransfer && <span className="font-normal text-gray-400 dark:text-gray-500"> · {t('upcoming.fromTo', names)}</span>}
         </p>
       </div>
       <span className={`text-sm font-semibold shrink-0 ${isIncome ? 'text-green-700 dark:text-green-400' : 'text-gray-800 dark:text-gray-100'}`}>
-        {isIncome ? '+' : '−'} {formatCurrency(due.amount)}
+        {/* Guardar e transferir não são gasto: valor sem sinal. */}
+        {isSaving || isTransfer ? '' : isIncome ? '+ ' : '− '}{formatCurrency(due.amount)}
       </span>
     </li>
   );
@@ -180,18 +333,22 @@ const MAX_DUES = 6;
 function StillThisMonth({ v, dues, month, year }: { v: MonthSummaryView; dues: UpcomingDue[]; month: number; year: number }) {
   const { t } = useTranslation('dashboard');
   const shown = dues.slice(0, MAX_DUES);
+  const hasSavings = v.pendingSavings !== 0;
 
   return (
     <section className={`${CARD} p-5`}>
       <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-3">
         {t('pending.title', { monthYear: formatMonthYear(month, year) })}
       </h2>
-      <div className="grid grid-cols-2 gap-3 mb-4">
+      <div className={`grid grid-cols-2 ${hasSavings ? 'sm:grid-cols-3' : ''} gap-3 mb-4`}>
         {[
           { label: t('pending.toReceive'), value: v.pendingIncome, count: v.pendingIncomeCount, color: 'text-green-700 dark:text-green-400' },
           { label: t('pending.toPay'), value: v.pendingExpenses, count: v.pendingExpensesCount, color: 'text-red-600 dark:text-red-400' },
+          ...(hasSavings
+            ? [{ label: t('pending.toSave'), value: v.pendingSavings, count: v.pendingSavingsCount, color: 'text-gray-800 dark:text-gray-100', wide: true }]
+            : []),
         ].map((c) => (
-          <div key={c.label} className="rounded-lg bg-gray-50 dark:bg-gray-900/40 px-3 py-2.5">
+          <div key={c.label} className={`rounded-lg bg-gray-50 dark:bg-gray-900/40 px-3 py-2.5 ${'wide' in c ? 'col-span-2 sm:col-span-1' : ''}`}>
             <p className="text-xs text-gray-500 dark:text-gray-400">{c.label}</p>
             <p className={`text-lg font-bold ${c.color}`}>{formatCurrency(c.value)}</p>
             <p className="text-[11px] text-gray-400 dark:text-gray-500">{t('pending.count', { count: c.count })}</p>
@@ -368,6 +525,7 @@ function FullAnalysis({
   totalBalance,
   showBalances,
   reportHref,
+  free,
 }: {
   v: MonthSummaryView;
   paid: { payments: number; extraExpenses: number; creditCardInvoices: number };
@@ -377,6 +535,7 @@ function FullAnalysis({
   totalBalance: number;
   showBalances: boolean;
   reportHref: string;
+  free: boolean;
 }) {
   const { t } = useTranslation('dashboard');
   const [open, setOpen] = useState(readAnalysisOpen);
@@ -392,12 +551,17 @@ function FullAnalysis({
   }
 
   const breakdown = [
-    { label: t('analysis.initialBalance'), value: v.initialBalance },
+    { label: t(free ? 'analysis.free.initialBalance' : 'analysis.initialBalance'), value: v.initialBalance },
     { label: t('analysis.payments'), value: paid.payments },
     { label: t('analysis.extraExpenses'), value: paid.extraExpenses },
     { label: t('analysis.creditCardInvoices'), value: paid.creditCardInvoices },
     ...(v.betweenAccounts !== 0 ? [{ label: t('analysis.betweenAccounts'), value: v.betweenAccounts }] : []),
-    { label: t('analysis.projectedBalance'), value: v.projectedBalance },
+    ...(['advanceIncome', 'advanceExpenses', 'advanceBetweenAccounts'] as const)
+      .filter((key) => v[key] !== 0)
+      .map((key) => ({ label: t(`analysis.${key}`), value: v[key] })),
+    ...reserveLines(v, 'realized').map(({ key, value }) => ({ label: t(`reserves.lines.${key}`, { ns: 'common' }), value })),
+    ...(v.adjustments !== 0 ? [{ label: t('analysis.adjustments'), value: v.adjustments }] : []),
+    { label: t(free ? 'analysis.free.projectedBalance' : 'analysis.projectedBalance'), value: v.projectedBalance },
   ];
 
   return (
@@ -481,7 +645,7 @@ export default function Dashboard() {
   const { t } = useTranslation('dashboard');
   const { month, year } = useMonth();
   // null = "Todas as contas" (consolidado).
-  const { scopeAccountId } = useAccount();
+  const { scopeAccountId, accounts: knownAccounts, inactiveAccounts = [] } = useAccount();
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['dashboard', scopeAccountId ?? 'ALL', month, year],
@@ -500,13 +664,32 @@ export default function Dashboard() {
 
   const { accounts, monthSummary: s, upcomingDues, monthlyEvolution, categoryBreakdown } = data;
   const v = summarizeMonth(s);
+  // Sem reserva nenhuma, o Início é o de sempre ("Saldo hoje").
+  const free = [...knownAccounts, ...inactiveAccounts.filter(isClosedAccount)].some(isReserveAccount);
+  const regular = accounts.list.filter((a) => !a.isReserve);
+  const reserves = accounts.list.filter((a) => a.isReserve);
   const reportHref = `/report?month=${month}&year=${year}${scopeAccountId ? `&accountId=${scopeAccountId}` : ''}`;
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto">
       <OnboardingBanner />
 
-      <BalanceHero v={v} month={month} year={year} />
+      {free && <NegativeFreeAlerts accounts={regular} />}
+      <BalanceHero
+        v={v}
+        month={month}
+        year={year}
+        free={free}
+        split={reserves.length > 0 && (
+          <FreeSplit
+            regular={regular}
+            reserved={accounts.reservedBalance}
+            total={accounts.totalBalance}
+            allAccounts={scopeAccountId === null}
+          />
+        )}
+      />
+      {reserves.length > 0 && <ReservesCard reserves={reserves} accounts={[...knownAccounts, ...inactiveAccounts]} />}
       <MonthResult v={v} month={month} year={year} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -523,6 +706,7 @@ export default function Dashboard() {
         totalBalance={accounts.totalBalance}
         showBalances={scopeAccountId === null && accounts.list.length > 1}
         reportHref={reportHref}
+        free={free}
       />
     </div>
   );

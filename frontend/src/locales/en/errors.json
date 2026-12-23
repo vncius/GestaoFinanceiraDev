@@ -93,6 +93,9 @@
     "notPaid": "Only paid invoices can be marked as unpaid."
   },
   "transaction": {
+    "invalidPaymentDate": "Invalid payment date.",
+    "paymentDateInFuture": "The payment date cannot be in the future.",
+    "notSettledCannotDate": "You can only change the date of something already paid or received.",
     "updateScopeRequired": "Specify whether to change only this month or the next months too.",
     "canceledCannotEdit": "Canceled entries cannot be edited.",
     "reversedCannotEdit": "Undone entries cannot be edited.",
@@ -136,10 +139,19 @@
   "account": {
     "notFound": "Account not found",
     "mainReserveConflict": "The main account and the reserve account can't be the same. Choose different accounts so balances don't get mixed up.",
-    "paysCreditCard": "This account pays the bill of: {{cards}}. Change those cards' payment account before deactivating it.",
     "autoReserveTargetRequired": "Choose the automatic reserve destination account.",
     "autoReserveSameAccount": "The automatic reserve source and destination accounts must be different.",
-    "autoReserveTargetNotFound": "Automatic reserve destination account not found or inactive."
+    "autoReserveTargetNotFound": "Automatic reserve destination account not found or inactive.",
+    "closed": "The account {{account}} is closed. To add or change anything in it, reopen it in Settings → Accounts.",
+    "closeBlocked": "There is still something to settle in this account before closing it. Check the updated list.",
+    "alreadyOpen": "This account is already open.",
+    "holdsReservesCannotMark": "This account keeps the reserves: {{reserves}}. Change their \"Kept in\" before marking this account as a reserve.",
+    "reserveNeedsAccount": "You need at least one active regular account. Create another account before marking this one as a reserve.",
+    "reserveHolderInvalid": "Choose an active regular account to keep the reserve, or leave \"Outside the app accounts\".",
+    "balanceUpdateInFuture": "The update date cannot be in the future.",
+    "balanceUpdateInvalidDate": "Enter a valid date.",
+    "balanceUpdateNotReserve": "Only the balance of a reserve can be updated.",
+    "balanceUpdateNotFound": "This balance update no longer exists. Reload the page."
   },
   "accountType": {
     "notFound": "Account type not found"

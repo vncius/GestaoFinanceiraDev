@@ -17,15 +17,16 @@ const summary = {
   expectedPayments: 100000, paidPayments: 80000, expectedExtraExpenses: 0, paidExtraExpenses: 0,
   creditCardInvoices: 20000, paidCreditCardInvoices: 0, pendingIncome: 200000, pendingIncomeCount: 1,
   pendingExpenses: 40000, pendingExpensesCount: 2, transferInflow: 0, expectedTransferInflow: 0,
-  transferOutflow: 10000, expectedTransferOutflow: 10000, projectedBalance: 480000, realizedBalance: 310000,
+  transferOutflow: 10000, expectedTransferOutflow: 10000, advanceIncome: 0, advanceExpenses: 0, advanceTransferInflow: 0, advanceTransferOutflow: 0, reserveTransfers: 0, expectedReserveTransfers: 0, advanceReserveTransfers: 0, reserveIncome: 0, expectedReserveIncome: 0, reserveExpenses: 0, expectedReserveExpenses: 0, adjustments: 0, projectedBalance: 480000, realizedBalance: 310000,
 } as CashFlowSummary;
 
 const report: StatementReport = {
   month: 10, year: 2026,
   scope: { accountId: 'a', accountName: 'Conta PJ' },
   generatedAt: '2026-10-28T12:00:00.000Z',
+  showsFree: false,
   summary,
-  accounts: [{ id: 'a', name: 'Conta PJ', initialBalance: 100000, balance: 310000 }],
+  accounts: [{ id: 'a', name: 'Conta PJ', initialBalance: 100000, balance: 310000, isReserve: false, heldInAccountName: null }],
   categories: {
     income: [{ categoryId: 'c1', categoryName: 'Serviços', amount: 300000, percentage: 100 }],
     expenses: [{ categoryId: null, categoryName: 'Sem categoria', amount: 80000, percentage: 100 }],
@@ -40,11 +41,12 @@ const report: StatementReport = {
       { purchaseDate: '2026-10-03T12:00:00.000Z', description: 'Loja', categoryName: null, installment: null, amount: -5000, refund: true },
     ],
   }],
-  transfers: [{ id: 't', date: '2026-10-12T12:00:00.000Z', description: 'Reserva', direction: 'out', fromAccountName: 'Conta PJ', toAccountName: 'Reserva', amount: 10000, settled: true, autoReserve: true }],
+  transfers: [{ id: 't', date: '2026-10-12T12:00:00.000Z', description: 'Reserva', direction: 'out', fromAccountName: 'Conta PJ', toAccountName: 'Reserva', amount: 10000, settled: true, autoReserve: true, reserveMove: null }],
+  adjustments: [],
 };
 
-function renderReport() {
-  vi.mocked(ReportsService.getStatement).mockResolvedValue(report);
+function renderReport(data = report) {
+  vi.mocked(ReportsService.getStatement).mockResolvedValue(data);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -70,6 +72,55 @@ describe('Relatório do extrato', () => {
     expect(screen.getByText('3/10')).toBeTruthy();
     expect(screen.getByText(/reserva automática/)).toBeTruthy();
     expect(screen.getByText(/Imposto a pagar/)).toBeTruthy();
+  });
+
+  it('mostra os adiantados no resumo só quando houver', async () => {
+    const { unmount } = renderReport();
+    await screen.findByText('Relatório do extrato');
+    expect(screen.queryByText(/adiantado/i)).toBeNull();
+    unmount();
+
+    renderReport({ ...report, summary: { ...summary, advanceExpenses: 12345 } });
+    expect((await screen.findByText('Pago adiantado de outros meses')).closest('tr')!.textContent).toContain('123,45');
+  });
+
+  it('com reservas, separa livre, reservado e total, e mostra Guardar', async () => {
+    renderReport({
+      ...report,
+      showsFree: true,
+      summary: { ...summary, reserveTransfers: -10000, expectedReserveTransfers: -10000 },
+      accounts: [
+        ...report.accounts,
+        { id: 'r', name: 'Férias', initialBalance: 5000, balance: 15000, isReserve: true, heldInAccountName: 'Conta PJ' },
+      ],
+      transfers: [{ ...report.transfers[0], description: 'mensal', reserveMove: { kind: 'save', reserveName: 'Férias' } }],
+    });
+    expect(await screen.findByText('Livre no fim')).toBeTruthy();
+    expect(screen.queryByText('Entre suas contas (líquido)')).toBeNull();
+    expect(screen.getByText('Guardado (−) ou retirado (+) de reservas').closest('tr')!.textContent).toContain('-R$');
+    expect(screen.getByText('Reservado').closest('tr')!.textContent).toContain('150,00');
+    expect(screen.getByText(/Guardada em Conta PJ/)).toBeTruthy();
+    expect(screen.getByText(/Guardar: Férias \(mensal\)/)).toBeTruthy();
+  });
+
+  it('mostra as atualizações de saldo, com total, só quando houver', async () => {
+    const { unmount } = renderReport();
+    await screen.findByText('Relatório do extrato');
+    expect(screen.queryByText(/atualizações/i)).toBeNull();
+    unmount();
+
+    const date = '2026-10-31T12:00:00.000Z';
+    renderReport({
+      ...report,
+      summary: { ...summary, adjustments: 4000 },
+      adjustments: [
+        { id: 'u1', date, accountName: 'Marketplace', reason: 'Rendimento', amount: 5000 },
+        { id: 'u2', date, accountName: 'Marketplace', reason: null, amount: -1000 },
+      ],
+    });
+    expect((await screen.findByText('Saldo atualizado (ajustes)')).closest('tr')!.textContent).toContain('40,00');
+    expect(screen.getByText('Rendimento').closest('tr')!.textContent).toContain('+ R$');
+    expect(screen.getByText('Total das atualizações').parentElement!.textContent).toContain('40,00');
   });
 
   it('desenha os dois gráficos em SVG', async () => {

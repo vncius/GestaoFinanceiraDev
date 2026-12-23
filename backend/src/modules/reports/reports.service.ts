@@ -13,6 +13,9 @@ import {
   TransactionStatus,
   TransactionType,
 } from '../financial-transactions/financial-transactions.types';
+import { isReserve } from '../accounts/reserve.utils';
+import { isClosed, keepsHistory } from '../accounts/closed-account.utils';
+import { resolveTimeZone, userDayKey } from '../../shared/utils/user-day.utils';
 import { StatementQuery } from './reports.schemas';
 import {
   StatementInvoice,
@@ -34,15 +37,18 @@ export class ReportsService {
     private readonly installmentsRepo: CreditCardInstallmentsRepository,
   ) {}
 
-  async getStatement(tenantId: string, query: StatementQuery): Promise<StatementReport> {
+  async getStatement(
+    tenantId: string,
+    query: StatementQuery,
+    timeZone: string = resolveTimeZone(undefined),
+  ): Promise<StatementReport> {
     const { month, year } = query;
     const accountId = query.accountId ?? null;
 
     // Um retrato só: loadDataset materializa os fixos da referência (leitura
     // com efeito colateral), então o fluxo e o Dashboard reaproveitam o mesmo.
-    const dataset = await this.cashFlowService.loadDataset(tenantId, month, year);
-    const activeIds = dataset.accounts.filter((a) => a.active).map((a) => a.id);
-    const scopeIds = accountId ? [accountId] : activeIds;
+    const dataset = await this.cashFlowService.loadDataset(tenantId, month, year, timeZone);
+    const scopeIds = accountId ? [accountId] : dataset.accounts.filter(keepsHistory).map((a) => a.id);
 
     const flow: CashFlowResponse = accountId
       ? await this.cashFlowService.getCashFlow(tenantId, { month, year, accountId }, dataset)
@@ -64,12 +70,16 @@ export class ReportsService {
     const cardMap = new Map(dataset.cards.map((c) => [c.id, c]));
     const entryMap = new Map(cardEntries.map((e) => [e.id, e]));
     const nameOf = (id: string | null) => (id ? accountName.get(id) ?? '—' : '—');
+    // Data da linha: o dia do pagamento (no fuso do usuário) quando já
+    // aconteceu; senão, o previsto. O relatório só lê AAAA-MM-DD daqui.
+    const lineDate = (settled: boolean, actualDate: string | null, expectedDate: string) =>
+      settled && actualDate ? `${userDayKey(actualDate, timeZone)}T00:00:00.000Z` : expectedDate;
 
     const toLine = (t: CashFlowTransaction, kind: StatementLineKind): StatementLine => {
       const settled = t.status === TransactionStatus.PAID || t.status === TransactionStatus.RECEIVED;
       return {
         id: t.id,
-        date: settled && t.actualDate ? t.actualDate : t.expectedDate,
+        date: lineDate(settled, t.actualDate, t.expectedDate),
         kind,
         description: t.totalInstallments
           ? `${t.description} ${t.installmentNumber}/${t.totalInstallments}`
@@ -133,14 +143,14 @@ export class ReportsService {
       .sort((a, b) => a.dueDate.slice(0, 10).localeCompare(b.dueDate.slice(0, 10)) || a.cardName.localeCompare(b.cardName));
 
     // No consolidado, getConsolidatedCashFlow já tirou as transferências entre
-    // contas ativas (decisão 4); sobra uma perna por transferência.
+    // contas comuns ativas ou encerradas (decisão 4); sobra uma perna por transferência.
     const transfers: StatementTransfer[] = flow.transfers
       .map((t) => {
         const settled = t.status === TransactionStatus.PAID || t.status === TransactionStatus.RECEIVED;
         const own = nameOf(t.accountId);
         return {
           id: t.id,
-          date: settled && t.actualDate ? t.actualDate : t.expectedDate,
+          date: lineDate(settled, t.actualDate, t.expectedDate),
           description: t.description,
           direction: t.direction === 'IN' ? ('in' as const) : ('out' as const),
           fromAccountName: t.direction === 'IN' ? t.counterpartAccountName : own,
@@ -148,22 +158,47 @@ export class ReportsService {
           amount: t.amount,
           settled,
           autoReserve: t.isAutoReserve,
+          reserveMove: t.isReserveMove
+            ? { kind: t.direction === 'OUT' ? ('save' as const) : ('withdraw' as const), reserveName: t.counterpartAccountName }
+            : null,
         };
       })
       .sort(byDate);
 
-    const accounts = perAccount.map((f, i) => ({
-      id: scopeIds[i],
-      name: nameOf(scopeIds[i]),
-      initialBalance: f.summary.initialBalance,
-      balance: f.summary.realizedBalance,
-    }));
+    const adjustments = perAccount
+      .flatMap((f) => f.adjustments)
+      .map((a) => ({ id: a.id, date: a.date, accountName: nameOf(a.accountId), reason: a.reason, amount: a.amount }))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.accountName.localeCompare(b.accountName));
+
+    const accountById = new Map(dataset.accounts.map((a) => [a.id, a]));
+    // Conta encerrada só entra na tabela de saldos nos meses em que teve
+    // movimento ou saldo; nos outros seria uma linha de zeros.
+    const hasHistory = (f: CashFlowResponse) =>
+      f.summary.initialBalance !== 0 || f.summary.realizedBalance !== 0 ||
+      [f.entries, f.payments, f.extraExpenses, f.transfers, f.creditCards, f.adjustments].some((list) => list.length > 0);
+    const accounts = perAccount.flatMap((f, i) => {
+      const account = accountById.get(scopeIds[i]);
+      if (!accountId && account && isClosed(account) && !hasHistory(f)) return [];
+      const reserve = !!account && isReserve(account);
+      return [{
+        id: scopeIds[i],
+        name: nameOf(scopeIds[i]),
+        initialBalance: f.summary.initialBalance,
+        balance: f.summary.realizedBalance,
+        isReserve: reserve,
+        heldInAccountName: reserve && account.heldInAccountId ? nameOf(account.heldInAccountId) : null,
+      }];
+    });
+    const scopeAccount = accountId ? accountById.get(accountId) : undefined;
+    const showsFree =
+      dataset.accounts.some((a) => keepsHistory(a) && isReserve(a)) && !(scopeAccount && isReserve(scopeAccount));
 
     return {
       month,
       year,
       scope: { accountId, accountName: accountId ? nameOf(accountId) : null },
       generatedAt: new Date().toISOString(),
+      showsFree,
       summary: flow.summary,
       accounts,
       categories: dashboard.categoryBreakdown,
@@ -172,6 +207,7 @@ export class ReportsService {
       expenses,
       invoices,
       transfers,
+      adjustments,
     };
   }
 }

@@ -11,6 +11,8 @@ import {
   deleteCardEntryQuerySchema,
   findCardsQuerySchema,
 } from './credit-cards.schemas';
+import { paymentDateSchema } from '../cash-flow/cash-flow.schemas';
+import { resolveTimeZone, TIME_ZONE_HEADER } from '../../shared/utils/user-day.utils';
 
 export class CreditCardsController {
   constructor(private readonly service: CreditCardsService) {}
@@ -88,6 +90,19 @@ export class CreditCardsController {
       req.params.invoiceId,
       req.tenantId,
       input,
+      resolveTimeZone(req.get(TIME_ZONE_HEADER)),
+    );
+    res.json(invoice);
+  }
+
+  async setInvoicePaymentDate(req: Request, res: Response): Promise<void> {
+    const { actualDate } = paymentDateSchema.parse(req.body);
+    const invoice = await this.service.setPaymentDate(
+      req.params.id,
+      req.params.invoiceId,
+      req.tenantId,
+      actualDate,
+      resolveTimeZone(req.get(TIME_ZONE_HEADER)),
     );
     res.json(invoice);
   }

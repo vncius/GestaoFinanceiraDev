@@ -1,15 +1,16 @@
-import { CardMonthItem, CreditCardInvoice, FinancialTransaction, isInvoiceTaxExpense, TransferFlowItem } from '../../types';
+import { AdjustmentFlowItem, CardMonthItem, CreditCardInvoice, FinancialTransaction, isInvoiceTaxExpense, TransferFlowItem } from '../../types';
 
-// Lista única de Movimentações (U10 do plano de UX, D8): entradas, pagamentos,
+// Lista única de Movimentações (U10 do plano de UX): entradas, pagamentos,
 // gastos fora do comum, transferências e faturas viram um único tipo de linha,
-// agrupado por situação. Os tipos internos continuam os mesmos (D6) — cada
+// agrupado em "Falta fazer" e "Já aconteceu". Os tipos internos continuam os mesmos (D6) — cada
 // item guarda a origem para despachar ações para o handler certo.
 
-export type MovementKind = 'income' | 'payment' | 'extra' | 'transfer' | 'invoice' | 'cardItem';
+export type MovementKind = 'income' | 'payment' | 'extra' | 'transfer' | 'adjustment' | 'invoice' | 'cardItem';
 
 export type MovementSource =
   | { kind: 'income' | 'payment' | 'extra'; item: FinancialTransaction }
   | { kind: 'transfer'; item: TransferFlowItem }
+  | { kind: 'adjustment'; item: AdjustmentFlowItem }
   | { kind: 'invoice'; item: CreditCardInvoice }
   | { kind: 'cardItem'; item: CardMonthItem };
 
@@ -20,6 +21,10 @@ export interface MovementItem {
   // conta), mas é exibida em tom neutro: não é ganho nem gasto (D2).
   direction: 'in' | 'out';
   description: string;
+  // Título da linha quando não é a descrição ("Guardar: Aposentadoria").
+  title?: string;
+  // Transferência entre conta comum e reserva.
+  reserveMove?: 'save' | 'withdraw';
   amount: number;
   date: string;
   // Data mostrada na linha, quando difere da que ordena e define o grupo
@@ -27,7 +32,12 @@ export interface MovementItem {
   displayDate?: string;
   // Só nas compras no cartão.
   cardName?: string;
+  // Só na visão por categoria: o que as compras não explicam do total da
+  // fatura paga (linha só de leitura).
+  isDifference?: boolean;
   settled: boolean;
+  // Quando foi pago ou recebido de fato; instante do clique ou data pura.
+  actualDate: string | null;
   categoryId: string | null;
   isFixed: boolean;
   // Parcela de um parcelamento em conta ("3/48"); ausente nos demais.
@@ -53,11 +63,20 @@ export interface MovementsInput {
   payments: FinancialTransaction[];
   extraExpenses: FinancialTransaction[];
   transfers: TransferFlowItem[];
+  // Atualizações de saldo da reserva em tela.
+  adjustments?: AdjustmentFlowItem[];
+  adjustmentTitle?: string;
   creditCards: CreditCardInvoice[];
   // Compras das faturas: só entram com filtro de categoria aberto pelo Início.
   cardItems?: CardMonthItem[];
+  // Faturas do mês, para datar as compras pagas (mesmo quando a fatura não
+  // vira linha, como no filtro por categoria).
+  cardInvoices?: CreditCardInvoice[];
+  // Visão por categoria (splitPaidInvoices).
+  differences?: InvoiceDifference[];
   cardNames: Map<string, string>;
   cardFallbackName: string;
+  reserveMoveTitle?: (move: 'save' | 'withdraw', reserveName: string) => string;
   // Conta pagadora padrão de cada cartão: fatura ainda não paga não tem
   // paymentAccountId gravado.
   cardPayers?: Map<string, string | null>;
@@ -72,6 +91,7 @@ function fromTransaction(kind: 'income' | 'payment' | 'extra', t: FinancialTrans
     amount: t.amount,
     date: t.expectedDate,
     settled: t.status === 'PAID' || t.status === 'RECEIVED',
+    actualDate: t.actualDate,
     categoryId: t.categoryId,
     isFixed: t.recurrence === 'FIXED' && !t.totalInstallments,
     installment: t.totalInstallments ? `${t.installmentNumber}/${t.totalInstallments}` : undefined,
@@ -87,16 +107,23 @@ function fromTransaction(kind: 'income' | 'payment' | 'extra', t: FinancialTrans
 }
 
 export function toMovements(input: MovementsInput): MovementItem[] {
+  const reserveFields = (t: TransferFlowItem) => {
+    if (!t.isReserveMove) return {};
+    const reserveMove = t.direction === 'OUT' ? ('save' as const) : ('withdraw' as const);
+    return { reserveMove, title: input.reserveMoveTitle?.(reserveMove, t.counterpartAccountName) };
+  };
   const transfers: MovementItem[] = input.transfers.map((t) => ({
     key: `transfer:${t.id}`,
     kind: 'transfer',
     direction: t.direction === 'IN' ? 'in' : 'out',
     description: t.description,
+    ...reserveFields(t),
     amount: t.amount,
     date: t.expectedDate,
     settled: t.status === 'PAID' || t.status === 'RECEIVED',
+    actualDate: t.actualDate,
     categoryId: null,
-    isFixed: false,
+    isFixed: t.recurrence === 'FIXED',
     isAutoReserve: t.isAutoReserve,
     counterpartAccountName: t.counterpartAccountName,
     taxRateBps: null,
@@ -107,28 +134,60 @@ export function toMovements(input: MovementsInput): MovementItem[] {
     source: { kind: 'transfer', item: t },
   }));
 
+  const adjustments: MovementItem[] = (input.adjustments ?? []).map((a) => ({
+    key: `adjustment:${a.id}`,
+    kind: 'adjustment',
+    direction: a.amount < 0 ? 'out' : 'in',
+    title: input.adjustmentTitle,
+    description: a.reason ?? '',
+    amount: Math.abs(a.amount),
+    date: a.date,
+    settled: true,
+    actualDate: a.date,
+    categoryId: null,
+    isFixed: false,
+    isAutoReserve: false,
+    counterpartAccountName: null,
+    taxRateBps: null,
+    invoiceTaxCount: null,
+    locked: false,
+    accountId: a.accountId,
+    actionId: a.id,
+    source: { kind: 'adjustment', item: a },
+  }));
+
+  const fromInvoice = (inv: CreditCardInvoice): MovementItem => ({
+    key: `invoice:${inv.id}`,
+    kind: 'invoice',
+    direction: 'out',
+    description: input.cardNames.get(inv.creditCardId) ?? input.cardFallbackName,
+    amount: inv.totalAmount,
+    date: inv.dueDate,
+    settled: inv.status === 'PAID',
+    actualDate: inv.actualDate ?? null,
+    categoryId: null,
+    isFixed: false,
+    isAutoReserve: false,
+    counterpartAccountName: null,
+    taxRateBps: null,
+    invoiceTaxCount: null,
+    locked: false,
+    accountId: inv.paymentAccountId ?? input.cardPayers?.get(inv.creditCardId) ?? null,
+    actionId: inv.id,
+    source: { kind: 'invoice', item: inv },
+  });
   // Fatura sem nenhum lançamento (total 0, ainda não paga) não é algo a pagar.
-  const invoices: MovementItem[] = input.creditCards
-    .filter((inv) => inv.totalAmount > 0 || inv.status === 'PAID')
-    .map((inv) => ({
-      key: `invoice:${inv.id}`,
-      kind: 'invoice',
-      direction: 'out',
-      description: input.cardNames.get(inv.creditCardId) ?? input.cardFallbackName,
-      amount: inv.totalAmount,
-      date: inv.dueDate,
-      settled: inv.status === 'PAID',
-      categoryId: null,
-      isFixed: false,
-      isAutoReserve: false,
-      counterpartAccountName: null,
-      taxRateBps: null,
-      invoiceTaxCount: null,
-      locked: false,
-      accountId: inv.paymentAccountId ?? input.cardPayers?.get(inv.creditCardId) ?? null,
-      actionId: inv.id,
-      source: { kind: 'invoice', item: inv },
-    }));
+  const invoices = input.creditCards.filter((inv) => inv.totalAmount > 0 || inv.status === 'PAID').map(fromInvoice);
+  const differences: MovementItem[] = (input.differences ?? []).map(({ invoice, amount }) => ({
+    ...fromInvoice(invoice),
+    key: `difference:${invoice.id}`,
+    direction: amount < 0 ? 'in' : 'out',
+    amount: Math.abs(amount),
+    isDifference: true,
+    locked: true,
+  }));
+
+  const invoicePaidAt = new Map((input.cardInvoices ?? []).map((inv) => [inv.id, inv.actualDate ?? null]));
 
   const cardItems: MovementItem[] = (input.cardItems ?? []).map((item) => ({
     key: `cardItem:${item.id}`,
@@ -143,6 +202,8 @@ export function toMovements(input: MovementsInput): MovementItem[] {
     displayDate: item.purchaseDate,
     cardName: input.cardNames.get(item.creditCardId) ?? input.cardFallbackName,
     settled: item.invoicePaid,
+    // A compra é paga quando a fatura dela é paga.
+    actualDate: invoicePaidAt.get(item.invoiceId) ?? null,
     categoryId: item.categoryId,
     isFixed: false,
     isAutoReserve: false,
@@ -160,35 +221,166 @@ export function toMovements(input: MovementsInput): MovementItem[] {
     ...input.payments.map((t) => fromTransaction('payment', t)),
     ...input.extraExpenses.map((t) => fromTransaction('extra', t)),
     ...transfers,
+    ...adjustments,
     ...invoices,
+    ...differences,
     ...cardItems,
   ];
 }
 
+export interface InvoiceDifference {
+  invoice: CreditCardInvoice;
+  // Total da fatura menos a soma das compras (nunca zero).
+  amount: number;
+}
+
+// Visão por categoria: cada fatura paga dá lugar às próprias compras, para nada
+// somar duas vezes. O que as compras não explicam do total vira uma diferença,
+// para os subtotais continuarem fechando com "Saiu". `cardItems` precisa vir
+// sem filtro: a diferença é da fatura, não da busca.
+export function splitPaidInvoices(invoices: CreditCardInvoice[], cardItems: CardMonthItem[]) {
+  const paid = new Map(invoices.filter((inv) => inv.status === 'PAID').map((inv) => [inv.id, inv]));
+  const purchases = cardItems.filter((item) => paid.has(item.invoiceId));
+  const differences: InvoiceDifference[] = [...paid.values()]
+    .map((invoice) => ({
+      invoice,
+      amount: invoice.totalAmount - purchases.reduce((s, i) => s + (i.invoiceId === invoice.id ? i.amount : 0), 0),
+    }))
+    .filter((d) => d.amount !== 0);
+  return { unpaid: invoices.filter((inv) => inv.status !== 'PAID'), purchases, differences };
+}
+
 export interface MovementGroups {
-  overdue: MovementItem[];
-  upcoming: MovementItem[];
+  // "Falta fazer": pendentes, o que vence antes primeiro (atrasados no topo).
+  pending: MovementItem[];
+  // "Já aconteceu": pagos e recebidos, o mais recente primeiro.
   done: MovementItem[];
 }
 
-const dayKey = (iso: string) => iso.slice(0, 10);
+export const dayKey = (iso: string) => iso.slice(0, 10);
 
 export function localDayKey(d: Date = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-// Atrasados (pendente com data antes de hoje) → A vencer → Concluídos (D8).
-// Dentro de cada grupo, por data e depois por descrição, para a ordem ser
-// estável entre renders.
-export function groupBySituation(items: MovementItem[], todayKey: string = localDayKey()): MovementGroups {
-  const byDate = (a: MovementItem, b: MovementItem) =>
-    dayKey(a.date).localeCompare(dayKey(b.date)) || a.description.localeCompare(b.description);
-  const pending = items.filter((i) => !i.settled);
+// Data pura: "AAAA-MM-DD" ou o mesmo dia gravado à meia-noite ou ao meio-dia
+// UTC. O resto é um instante (hora do clique em "pago").
+const PURE_DATE = /^\d{4}-\d{2}-\d{2}(T(00|12):00:00(\.000)?Z)?$/;
+
+// Dia no fuso do usuário. Data pura não converte: meia-noite UTC viraria o dia
+// anterior no Brasil.
+export function actualDayKey(iso: string): string {
+  return PURE_DATE.test(iso) ? dayKey(iso) : localDayKey(new Date(iso));
+}
+
+// Dia que ordena e aparece: o do pagamento real quando já aconteceu; senão (ou
+// sem essa informação), o previsto.
+export function movementDay(item: MovementItem): string {
+  return item.settled && item.actualDate ? actualDayKey(item.actualDate) : dayKey(item.date);
+}
+
+export function isOverdue(item: MovementItem, todayKey: string = localDayKey()): boolean {
+  return !item.settled && dayKey(item.date) < todayKey;
+}
+
+// No mesmo dia, por descrição e depois pela chave: a ordem não depende de como
+// o servidor devolveu os itens.
+const tieBreak = (a: MovementItem, b: MovementItem) =>
+  a.description.localeCompare(b.description) || a.key.localeCompare(b.key);
+
+export function groupBySituation(items: MovementItem[]): MovementGroups {
   return {
-    overdue: pending.filter((i) => dayKey(i.date) < todayKey).sort(byDate),
-    upcoming: pending.filter((i) => dayKey(i.date) >= todayKey).sort(byDate),
-    done: items.filter((i) => i.settled).sort(byDate),
+    pending: items
+      .filter((i) => !i.settled)
+      .sort((a, b) => movementDay(a).localeCompare(movementDay(b)) || tieBreak(a, b)),
+    done: items
+      .filter((i) => i.settled)
+      .sort((a, b) => movementDay(b).localeCompare(movementDay(a)) || tieBreak(a, b)),
   };
+}
+
+// Quebra uma lista já ordenada em blocos de um dia.
+export function splitByDay(items: MovementItem[]): { day: string; items: MovementItem[] }[] {
+  const days: { day: string; items: MovementItem[] }[] = [];
+  for (const item of items) {
+    const day = movementDay(item);
+    const last = days[days.length - 1];
+    if (last?.day === day) last.items.push(item);
+    else days.push({ day, items: [item] });
+  }
+  return days;
+}
+
+// ── Ver por categoria ou conta ────────────────────────────────────────────────
+
+export type ViewBy = 'date' | 'category' | 'account';
+
+export interface DoneGroup {
+  key: string;
+  // 'transfers' (transferências e aportes) e 'adjustments' (atualizações de
+  // saldo) ficam à parte: não são entrada nem saída.
+  type: 'category' | 'account' | 'transfers' | 'adjustments' | 'difference';
+  // Categoria ou conta; null = sem categoria / sem conta.
+  id: string | null;
+  // O que soma em "Entrou" e em "Saiu"; zero nas transferências e atualizações.
+  income: number;
+  expenses: number;
+  // Subtotal do grupo: entrou − saiu; nas transferências, o total movido; nas
+  // atualizações, a soma das diferenças, com sinal.
+  total: number;
+  items: MovementItem[];
+}
+
+// Dia mostrado e usado na ordem dentro do grupo: a compra no cartão vale pelo
+// dia da compra (todas as da fatura são pagas no mesmo).
+export function groupedDay(item: MovementItem): string {
+  return item.kind === 'cardItem' ? dayKey(item.displayDate ?? item.date) : movementDay(item);
+}
+
+// Reorganiza "Já aconteceu". Os grupos vão do maior para o menor valor absoluto;
+// transferências e atualizações de saldo ficam por último, porque não entram
+// nos totais.
+export function groupDone(
+  items: MovementItem[],
+  by: Exclude<ViewBy, 'date'>,
+  categoryNames: Map<string, string>,
+): DoneGroup[] {
+  const groups = new Map<string, DoneGroup>();
+  for (const item of items) {
+    let type: DoneGroup['type'] = by;
+    let id: string | null = null;
+    // Mesmo critério do resumo: só entrada soma em "Entrou"; o resto (inclusive
+    // estorno no cartão, com sinal) é "Saiu".
+    const isIncome = item.kind === 'income';
+    if (item.kind === 'transfer') type = 'transfers';
+    else if (item.kind === 'adjustment') type = 'adjustments';
+    else if (by === 'account') id = item.accountId;
+    else if (item.isDifference) type = 'difference';
+    // Categoria apagada conta como sem categoria.
+    else id = item.categoryId && categoryNames.has(item.categoryId) ? item.categoryId : null;
+
+    const key = type === 'category' ? `category:${isIncome ? 'in' : 'out'}:${id}` : `${type}:${id}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, type, id, income: 0, expenses: 0, total: 0, items: [] };
+      groups.set(key, group);
+    }
+    group.items.push(item);
+    if (type === 'transfers') group.total += item.amount;
+    else if (type === 'adjustments') group.total += item.direction === 'in' ? item.amount : -item.amount;
+    else {
+      if (isIncome) group.income += item.amount;
+      else group.expenses += item.direction === 'in' ? -item.amount : item.amount;
+      group.total = group.income - group.expenses;
+    }
+  }
+  const last = (g: DoneGroup) => (g.type === 'transfers' ? 1 : g.type === 'adjustments' ? 2 : 0);
+  return [...groups.values()]
+    .map((g) => ({
+      ...g,
+      items: [...g.items].sort((a, b) => groupedDay(b).localeCompare(groupedDay(a)) || tieBreak(a, b)),
+    }))
+    .sort((a, b) => last(a) - last(b) || Math.abs(b.total) - Math.abs(a.total) || a.key.localeCompare(b.key));
 }
 
 // ── Filtro por categoria vindo do Início ──────────────────────────────────────
@@ -252,9 +444,11 @@ export function filterMovements(
     if (tags.size > 0 && ![...tags].some((tag) => hasTag(item, tag))) return false;
     if (!q) return true;
     const haystack = [
+      item.title ?? '',
       item.description,
       item.categoryId ? categoryNames.get(item.categoryId) ?? '' : '',
       item.counterpartAccountName ?? '',
+      item.cardName ?? '',
     ].join(' ');
     return normalizeText(haystack).includes(q);
   });

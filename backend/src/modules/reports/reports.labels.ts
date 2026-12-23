@@ -7,7 +7,7 @@ export type ReportLang = 'pt' | 'en' | 'es';
 export const REPORT_LANGS: ReportLang[] = ['pt', 'en', 'es'];
 
 export interface ReportLabels {
-  sheets: { summary: string; incomes: string; expenses: string; cards: string; transfers: string; categories: string; evolution: string };
+  sheets: { summary: string; incomes: string; expenses: string; cards: string; transfers: string; adjustments: string; categories: string; evolution: string };
   title: string;
   period: string;
   scope: string;
@@ -20,6 +20,24 @@ export interface ReportLabels {
   incomeTotal: string;
   expenseTotal: string;
   betweenAccounts: string;
+  advanceIncome: string;
+  advanceExpenses: string;
+  advanceBetweenAccounts: string;
+  reserveTransfers: string;
+  reserveExpenses: string;
+  reserveIncome: string;
+  advanceReserveTransfers: string;
+  adjustments: string;
+  reason: string;
+  freeInitial: string;
+  freeFinal: string;
+  free: string;
+  reserves: string;
+  heldIn: string;
+  outsideAccounts: string;
+  reserved: string;
+  saveTo: string;
+  withdrawFrom: string;
   finalBalance: string;
   pendingIncome: string;
   pendingExpenses: string;
@@ -69,10 +87,13 @@ export interface ReportLabels {
 }
 
 const pt: ReportLabels = {
-  sheets: { summary: 'Resumo', incomes: 'Entradas', expenses: 'Saídas', cards: 'Cartões', transfers: 'Transferências', categories: 'Categorias', evolution: 'Evolução' },
+  sheets: { summary: 'Resumo', incomes: 'Entradas', expenses: 'Saídas', cards: 'Cartões', transfers: 'Transferências', adjustments: 'Saldo atualizado', categories: 'Categorias', evolution: 'Evolução' },
   title: 'Relatório do extrato', period: 'Período', scope: 'Escopo', allAccounts: 'Todas as contas', generatedAt: 'Gerado em',
   indicator: 'Indicador', expected: 'Previsto', realized: 'Realizado', initialBalance: 'Saldo inicial', incomeTotal: 'Entradas',
-  expenseTotal: 'Saídas', betweenAccounts: 'Entre contas', finalBalance: 'Saldo final', pendingIncome: 'Entradas a receber no mês',
+  expenseTotal: 'Saídas', betweenAccounts: 'Entre contas', advanceIncome: 'Recebido adiantado de outros meses', advanceExpenses: 'Pago adiantado de outros meses',
+  advanceBetweenAccounts: 'Adiantado entre suas contas', reserveTransfers: 'Guardado (−) ou retirado (+) de reservas', reserveExpenses: 'Pago direto das reservas', reserveIncome: 'Recebido direto nas reservas', advanceReserveTransfers: 'Adiantado com reservas', adjustments: 'Saldo atualizado (ajustes)', reason: 'Motivo',
+  freeInitial: 'Livre no início', freeFinal: 'Livre no fim', free: 'Livre', reserves: 'Reservas', heldIn: 'Guardada em', outsideAccounts: 'Fora das contas do app', reserved: 'Reservado', saveTo: 'Guardar', withdrawFrom: 'Retirar',
+  finalBalance: 'Saldo final', pendingIncome: 'Entradas a receber no mês',
   pendingExpenses: 'Saídas a pagar no mês', balanceByAccount: 'Saldo por conta', account: 'Conta', initial: 'Saldo inicial', final: 'Saldo final',
   date: 'Data', type: 'Tipo', description: 'Descrição', category: 'Categoria', invoiceRate: 'NF %', amount: 'Valor', status: 'Situação', fixed: 'Fixo',
   yes: 'Sim', no: 'Não', received: 'Recebido', toReceive: 'A receber', paid: 'Pago', toPay: 'A pagar', total: 'Total', uncategorized: 'Sem categoria',
@@ -85,10 +106,13 @@ const pt: ReportLabels = {
 };
 
 const en: ReportLabels = {
-  sheets: { summary: 'Summary', incomes: 'Income', expenses: 'Expenses', cards: 'Cards', transfers: 'Transfers', categories: 'Categories', evolution: 'Trend' },
+  sheets: { summary: 'Summary', incomes: 'Income', expenses: 'Expenses', cards: 'Cards', transfers: 'Transfers', adjustments: 'Balance updates', categories: 'Categories', evolution: 'Trend' },
   title: 'Statement report', period: 'Period', scope: 'Scope', allAccounts: 'All accounts', generatedAt: 'Generated on',
   indicator: 'Indicator', expected: 'Expected', realized: 'Actual', initialBalance: 'Opening balance', incomeTotal: 'Income',
-  expenseTotal: 'Expenses', betweenAccounts: 'Between accounts', finalBalance: 'Closing balance', pendingIncome: 'Income to receive this month',
+  expenseTotal: 'Expenses', betweenAccounts: 'Between accounts', advanceIncome: 'Received early from other months', advanceExpenses: 'Paid early for other months',
+  advanceBetweenAccounts: 'Moved early between your accounts', reserveTransfers: 'Saved to (−) or taken from (+) reserves', reserveExpenses: 'Paid straight from reserves', reserveIncome: 'Received straight into reserves', advanceReserveTransfers: 'Moved early with reserves', adjustments: 'Balance updates (adjustments)', reason: 'Reason',
+  freeInitial: 'Free at start', freeFinal: 'Free at end', free: 'Free', reserves: 'Reserves', heldIn: 'Kept in', outsideAccounts: 'Outside the app accounts', reserved: 'Reserved', saveTo: 'Save', withdrawFrom: 'Withdraw',
+  finalBalance: 'Closing balance', pendingIncome: 'Income to receive this month',
   pendingExpenses: 'Expenses to pay this month', balanceByAccount: 'Balance by account', account: 'Account', initial: 'Opening balance', final: 'Closing balance',
   date: 'Date', type: 'Type', description: 'Description', category: 'Category', invoiceRate: 'Invoice %', amount: 'Amount', status: 'Status', fixed: 'Fixed',
   yes: 'Yes', no: 'No', received: 'Received', toReceive: 'To receive', paid: 'Paid', toPay: 'To pay', total: 'Total', uncategorized: 'Uncategorized',
@@ -101,10 +125,13 @@ const en: ReportLabels = {
 };
 
 const es: ReportLabels = {
-  sheets: { summary: 'Resumen', incomes: 'Entradas', expenses: 'Salidas', cards: 'Tarjetas', transfers: 'Transferencias', categories: 'Categorías', evolution: 'Evolución' },
+  sheets: { summary: 'Resumen', incomes: 'Entradas', expenses: 'Salidas', cards: 'Tarjetas', transfers: 'Transferencias', adjustments: 'Saldo actualizado', categories: 'Categorías', evolution: 'Evolución' },
   title: 'Informe del extracto', period: 'Período', scope: 'Alcance', allAccounts: 'Todas las cuentas', generatedAt: 'Generado el',
   indicator: 'Indicador', expected: 'Previsto', realized: 'Realizado', initialBalance: 'Saldo inicial', incomeTotal: 'Entradas',
-  expenseTotal: 'Salidas', betweenAccounts: 'Entre cuentas', finalBalance: 'Saldo final', pendingIncome: 'Entradas por cobrar en el mes',
+  expenseTotal: 'Salidas', betweenAccounts: 'Entre cuentas', advanceIncome: 'Recibido por adelantado de otros meses', advanceExpenses: 'Pagado por adelantado de otros meses',
+  advanceBetweenAccounts: 'Adelantado entre tus cuentas', reserveTransfers: 'Guardado (−) o retirado (+) de reservas', reserveExpenses: 'Pagado directo de las reservas', reserveIncome: 'Recibido directo en las reservas', advanceReserveTransfers: 'Adelantado con reservas', adjustments: 'Saldo actualizado (ajustes)', reason: 'Motivo',
+  freeInitial: 'Libre al inicio', freeFinal: 'Libre al final', free: 'Libre', reserves: 'Reservas', heldIn: 'Guardada en', outsideAccounts: 'Fuera de las cuentas de la app', reserved: 'Reservado', saveTo: 'Guardar', withdrawFrom: 'Retirar',
+  finalBalance: 'Saldo final', pendingIncome: 'Entradas por cobrar en el mes',
   pendingExpenses: 'Salidas por pagar en el mes', balanceByAccount: 'Saldo por cuenta', account: 'Cuenta', initial: 'Saldo inicial', final: 'Saldo final',
   date: 'Fecha', type: 'Tipo', description: 'Descripción', category: 'Categoría', invoiceRate: 'Factura %', amount: 'Valor', status: 'Situación', fixed: 'Fijo',
   yes: 'Sí', no: 'No', received: 'Cobrado', toReceive: 'Por cobrar', paid: 'Pagado', toPay: 'Por pagar', total: 'Total', uncategorized: 'Sin categoría',

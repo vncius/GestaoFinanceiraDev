@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CashFlowService } from './cash-flow.service';
+import { calcAccountBalance } from '../../shared/utils/balance.utils';
 import { TransfersService } from '../transfers/transfers.service';
 import { FinancialTransactionsRepository } from '../financial-transactions/financial-transactions.repository';
 import {
@@ -1511,5 +1512,218 @@ describe('CashFlowService — parcelamento em conta', () => {
       service.createIncome(TENANT_ID, account.id, { ...input, taxRateBps: 600, issueDate: '2027-01-10' }),
     ).rejects.toMatchObject({ code: 'transaction.invoiceCannotInstall' });
     expect(transactionsRepo.items).toHaveLength(5);
+  });
+});
+
+describe('CashFlowService — data real da fatura paga', () => {
+  it('devolve o actualDate da transação de pagamento, ignorando a estornada', async () => {
+    const transactionsRepo = new FakeTransactionsRepo();
+    const accountsRepo = new FakeAccountsRepo();
+    const account = await seedAccount(accountsRepo);
+    const invoice = (id: string, status: string) => ({
+      id, tenantId: TENANT_ID, creditCardId: 'card', month: 3, year: 2026, dueDate: '2026-03-25T00:00:00.000Z',
+      totalAmount: 1000, status, paymentDate: null, paymentAccountId: account.id,
+    });
+    const invoicesRepo = { findAll: async () => [invoice('paga', 'PAID'), invoice('aberta', 'OPEN')] };
+    const payment = (id: string, originId: string, status: TransactionStatus, actualDate: string) => ({
+      id, tenantId: TENANT_ID, type: TransactionType.CREDIT_CARD_PAYMENT, status, actualDate, amount: 1000,
+      expectedDate: '2026-03-25T00:00:00.000Z', sourceAccountId: account.id, targetAccountId: null,
+      originType: OriginType.CREDIT_CARD_INVOICE, originId,
+    }) as FinancialTransaction;
+    transactionsRepo.items.push(
+      payment('p1', 'paga', TransactionStatus.REVERSED, '2026-03-02T10:00:00.000Z'),
+      payment('p2', 'paga', TransactionStatus.PAID, '2026-03-16T14:30:00.000Z'),
+      payment('p3', 'aberta', TransactionStatus.REVERSED, '2026-03-03T10:00:00.000Z'),
+    );
+    const service = new CashFlowService(transactionsRepo, accountsRepo, invoicesRepo as never);
+
+    const flow = await service.getConsolidatedCashFlow(TENANT_ID, 3, 2026);
+
+    expect(flow.creditCards.map((i) => [i.id, (i as { actualDate?: string }).actualDate])).toEqual([
+      ['paga', '2026-03-16T14:30:00.000Z'],
+      ['aberta', undefined],
+    ]);
+  });
+});
+
+// ─── Etapa 2 da proposta de organização: saldo de hoje = saldo real ───────────
+
+describe('CashFlowService — pago ou recebido adiantado', () => {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  // Relativo a hoje: a regra depende de o mês ser passado, atual ou futuro.
+  const at = (offset: number) => {
+    const now = new Date();
+    const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+    const month = d.getMonth() + 1;
+    const year = d.getFullYear();
+    return { month, year, iso: `${year}-${pad(month)}-10T12:00:00.000Z` };
+  };
+
+  async function setup() {
+    const transactionsRepo = new FakeTransactionsRepo();
+    const accountsRepo = new FakeAccountsRepo();
+    const invoices: Record<string, unknown>[] = [];
+    const service = new CashFlowService(transactionsRepo, accountsRepo, { findAll: async () => invoices } as never);
+    const pf = await seedAccount(accountsRepo, { name: 'PF', initialBalance: 100000 });
+    const pj = await seedAccount(accountsRepo, { name: 'PJ', initialBalance: 200000 });
+
+    const tx = (type: TransactionType, offset: number, amount: number, data: Partial<FinancialTransaction> = {}) => {
+      const settled = data.targetAccountId ? TransactionStatus.RECEIVED : TransactionStatus.PAID;
+      transactionsRepo.items.push({
+        id: randomUUID(), tenantId: TENANT_ID, type, description: type, categoryId: null, amount,
+        expectedDate: at(offset).iso, actualDate: new Date().toISOString(), status: settled,
+        sourceAccountId: null, targetAccountId: null, originType: null, originId: null, transferGroupId: null,
+        notes: null, recurrence: RecurrenceType.UNIQUE, recurringGroupId: null, recurringActive: true,
+        createdAt: '', updatedAt: '', ...data,
+      });
+    };
+    const pay = (a: Account, offset: number, amount: number, status = TransactionStatus.PAID) =>
+      tx(TransactionType.PAYMENT, offset, amount, { sourceAccountId: a.id, status });
+    const receive = (a: Account, offset: number, amount: number, status = TransactionStatus.RECEIVED) =>
+      tx(TransactionType.INCOME, offset, amount, { targetAccountId: a.id, status });
+    const transfer = (from: Account, to: Account, offset: number, amount: number) => {
+      const transferGroupId = randomUUID();
+      tx(TransactionType.TRANSFER, offset, amount, { sourceAccountId: from.id, transferGroupId });
+      tx(TransactionType.TRANSFER, offset, amount, { targetAccountId: to.id, transferGroupId });
+    };
+    // Como em payInvoice: a transação leva o vencimento; `paidOffset` simula um
+    // vencimento que caiu em outro mês.
+    const payInvoice = (a: Account, offset: number, amount: number, paidOffset = offset) => {
+      const id = randomUUID();
+      const { month, year, iso } = at(offset);
+      invoices.push({ id, tenantId: TENANT_ID, creditCardId: 'card', month, year, dueDate: iso, totalAmount: amount, status: 'PAID', paymentDate: iso, paymentAccountId: a.id });
+      tx(TransactionType.CREDIT_CARD_PAYMENT, paidOffset, amount, { sourceAccountId: a.id, originType: OriginType.CREDIT_CARD_INVOICE, originId: id });
+    };
+    const summary = async (offset: number, a?: Account) => {
+      const { month, year } = at(offset);
+      return a
+        ? (await service.getCashFlow(TENANT_ID, { month, year, accountId: a.id })).summary
+        : (await service.getConsolidatedCashFlow(TENANT_ID, month, year)).summary;
+    };
+    const real = (a: Account) => calcAccountBalance(a, transactionsRepo.items);
+    return { accountsRepo, pf, pj, pay, receive, transfer, payInvoice, summary, real };
+  }
+
+  type Summary = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['summary']>>;
+  const advanceNet = (s: Summary) =>
+    s.advanceIncome - s.advanceExpenses + s.advanceTransferInflow - s.advanceTransferOutflow;
+  const closing = (s: Summary) =>
+    s.initialBalance + s.receivedIncome - s.paidPayments - s.paidExtraExpenses - s.paidCreditCardInvoices +
+    s.transferInflow - s.transferOutflow;
+
+  it.each([
+    ['fatura', 'payInvoice', { advanceExpenses: 30000 }, -30000],
+    ['conta', 'pay', { advanceExpenses: 30000 }, -30000],
+    ['entrada', 'receive', { advanceIncome: 30000 }, 30000],
+  ] as const)('%s do mês seguinte já quitada muda o saldo de hoje e aparece em linha própria', async (_, kind, line, effect) => {
+    const ctx = await setup();
+    ctx[kind](ctx.pf, 1, 30000);
+
+    const s = await ctx.summary(0, ctx.pf);
+
+    expect(s.realizedBalance).toBe(100000 + effect);
+    expect(s.realizedBalance).toBe(ctx.real(ctx.pf));
+    expect(s).toMatchObject({ advanceIncome: 0, advanceExpenses: 0, advanceTransferInflow: 0, advanceTransferOutflow: 0, ...line });
+    expect(closing(s) + advanceNet(s)).toBe(s.realizedBalance);
+    // Não é entrada nem saída deste mês.
+    expect(s.receivedIncome + s.paidPayments + s.paidCreditCardInvoices).toBe(0);
+  });
+
+  it('transferência adiantada muda cada conta e se anula no consolidado', async () => {
+    const ctx = await setup();
+    ctx.transfer(ctx.pj, ctx.pf, 1, 50000);
+
+    const [pf, pj, all] = [await ctx.summary(0, ctx.pf), await ctx.summary(0, ctx.pj), await ctx.summary(0)];
+
+    expect([pf.realizedBalance, pf.advanceTransferInflow, pf.advanceTransferOutflow]).toEqual([150000, 50000, 0]);
+    expect([pj.realizedBalance, pj.advanceTransferInflow, pj.advanceTransferOutflow]).toEqual([150000, 0, 50000]);
+    expect([pf.advanceIncome, pf.advanceExpenses, pj.advanceIncome, pj.advanceExpenses]).toEqual([0, 0, 0, 0]);
+    expect(all.realizedBalance).toBe(300000);
+    expect(advanceNet(all)).toBe(0);
+    expect((await ctx.summary(1)).projectedBalance).toBe(300000);
+  });
+
+  // Um pouco de tudo, em quatro meses e duas contas.
+  async function mixed() {
+    const ctx = await setup();
+    ctx.receive(ctx.pf, -1, 7000);
+    ctx.pay(ctx.pf, -1, 2000);
+    ctx.receive(ctx.pf, 0, 40000);
+    ctx.pay(ctx.pf, 0, 5000, TransactionStatus.PENDING);
+    ctx.payInvoice(ctx.pf, 1, 30000);
+    ctx.pay(ctx.pf, 1, 6000, TransactionStatus.PENDING);
+    ctx.pay(ctx.pf, 2, 1500);
+    ctx.receive(ctx.pj, 2, 9000);
+    ctx.receive(ctx.pj, 1, 4000, TransactionStatus.PENDING);
+    ctx.transfer(ctx.pj, ctx.pf, 1, 50000);
+    return ctx;
+  }
+
+  it('no mês atual o saldo é o real, por conta e no consolidado, e a soma dos detalhes fecha', async () => {
+    const ctx = await mixed();
+    const [pf, pj, all] = [await ctx.summary(0, ctx.pf), await ctx.summary(0, ctx.pj), await ctx.summary(0)];
+
+    expect(pf.realizedBalance).toBe(100000 + 7000 - 2000 + 40000 - 30000 - 1500 + 50000);
+    expect(pf.realizedBalance).toBe(ctx.real(ctx.pf));
+    expect(pj.realizedBalance).toBe(ctx.real(ctx.pj));
+    expect(all.realizedBalance).toBe(ctx.real(ctx.pf) + ctx.real(ctx.pj));
+    expect([all.advanceExpenses, all.advanceIncome]).toEqual([31500, 9000]);
+    for (const s of [pf, pj, all]) expect(closing(s) + advanceNet(s)).toBe(s.realizedBalance);
+  });
+
+  it('o previsto conta cada adiantado uma vez, no mês atual e nos seguintes', async () => {
+    const ctx = await mixed();
+    const real = ctx.real(ctx.pf) + ctx.real(ctx.pj);
+
+    // Só os pendentes separam o previsto do saldo real.
+    expect((await ctx.summary(0)).projectedBalance).toBe(real - 5000);
+    expect((await ctx.summary(1)).projectedBalance).toBe(real - 5000 - 6000 + 4000);
+    expect((await ctx.summary(2)).projectedBalance).toBe(real - 5000 - 6000 + 4000);
+    expect((await ctx.summary(1, ctx.pf)).projectedBalance).toBe(ctx.real(ctx.pf) - 5000 - 6000);
+  });
+
+  it('saldo inicial do mês seguinte é o fechamento do anterior, e os adiantados só aparecem no mês atual', async () => {
+    const ctx = await mixed();
+    for (const account of [ctx.pf, ctx.pj, undefined]) {
+      for (const offset of [-2, -1, 0, 1, 2]) {
+        const [current, next] = [await ctx.summary(offset, account), await ctx.summary(offset + 1, account)];
+        expect(next.initialBalance).toBe(current.realizedBalance - advanceNet(current));
+        if (offset !== 0) {
+          expect([current.advanceIncome, current.advanceExpenses, current.advanceTransferInflow, current.advanceTransferOutflow]).toEqual([0, 0, 0, 0]);
+        }
+      }
+    }
+  });
+
+  it('mês passado mantém os números, mesmo com itens de depois já quitados', async () => {
+    const ctx = await mixed();
+    const s = await ctx.summary(-1, ctx.pf);
+    expect(s).toMatchObject({ initialBalance: 100000, receivedIncome: 7000, paidPayments: 2000, realizedBalance: 105000, projectedInitialBalance: 105000, projectedBalance: 105000 });
+  });
+
+  it('sem nada adiantado, o mês atual fica como era', async () => {
+    const ctx = await setup();
+    ctx.pay(ctx.pf, 0, 1000);
+    const s = await ctx.summary(0, ctx.pf);
+    expect(s.realizedBalance).toBe(99000);
+    expect(closing(s)).toBe(99000);
+    expect(advanceNet(s)).toBe(0);
+  });
+
+  it('adiantado estornado ou cancelado não conta', async () => {
+    const ctx = await setup();
+    ctx.pay(ctx.pf, 1, 1000, TransactionStatus.REVERSED);
+    ctx.pay(ctx.pf, 1, 1000, TransactionStatus.CANCELED);
+    const s = await ctx.summary(0, ctx.pf);
+    expect([s.realizedBalance, s.advanceExpenses]).toEqual([100000, 0]);
+  });
+
+  it('fatura vale pelo mês dela, mesmo que o pagamento tenha data de outro mês', async () => {
+    const ctx = await setup();
+    ctx.payInvoice(ctx.pf, 1, 30000, 0); // fatura do mês que vem, data deste mês
+    ctx.payInvoice(ctx.pf, 0, 8000, 1); // fatura deste mês, vencimento caiu no seguinte
+    const s = await ctx.summary(0, ctx.pf);
+    expect([s.paidCreditCardInvoices, s.advanceExpenses, s.realizedBalance]).toEqual([8000, 30000, 62000]);
+    expect(closing(s) + advanceNet(s)).toBe(s.realizedBalance);
   });
 });

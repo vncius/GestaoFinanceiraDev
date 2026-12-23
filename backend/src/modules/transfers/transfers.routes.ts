@@ -10,5 +10,6 @@ router.put('/:transferGroupId', asyncHandler((req, res) => controller.updateTran
 router.delete('/:transferGroupId', asyncHandler((req, res) => controller.deleteTransfer(req, res)));
 router.post('/:transferGroupId/settle', asyncHandler((req, res) => controller.settleTransfer(req, res)));
 router.post('/:transferGroupId/revert', asyncHandler((req, res) => controller.revertTransfer(req, res)));
+router.put('/:transferGroupId/payment-date', asyncHandler((req, res) => controller.setPaymentDate(req, res)));
 
 export default router;

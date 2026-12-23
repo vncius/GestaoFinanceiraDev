@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 
 const MAX_CENTS = 999_999_999;
+const ZERO = 'R$ 0,00';
 
 function centsToDisplay(cents: number): string {
   if (cents === 0) return '';
@@ -34,9 +35,12 @@ interface CurrencyInputProps {
   onChange: (v: string) => void;
   className?: string;
   placeholder?: string;
+  // Diferencia zero digitado ('0') de campo vazio ('').
+  allowZero?: boolean;
+  'aria-label'?: string;
 }
 
-export function CurrencyInput({ value, onChange, className = '', placeholder = 'R$ 0,00' }: CurrencyInputProps) {
+export function CurrencyInput({ value, onChange, className = '', placeholder = 'R$ 0,00', allowZero = false, 'aria-label': ariaLabel }: CurrencyInputProps) {
   const [cents, setCents] = useState(() => parseToCents(value));
 
   useEffect(() => {
@@ -47,7 +51,9 @@ export function CurrencyInput({ value, onChange, className = '', placeholder = '
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const n = digitsToCents(e.target.value);
     setCents(n);
-    onChange(n === 0 ? '' : String(n / 100));
+    // Um único dígito zero restante é o campo sendo apagado ("R$ 0,00" → "R$ 0,0").
+    const typedZero = allowZero && n === 0 && /\d/.test(e.target.value) && !(value === '0' && e.target.value.length < ZERO.length);
+    onChange(n === 0 ? (typedZero ? '0' : '') : String(n / 100));
   }
 
   return (
@@ -56,8 +62,9 @@ export function CurrencyInput({ value, onChange, className = '', placeholder = '
       inputMode="numeric"
       autoComplete="off"
       className={className}
-      value={centsToDisplay(cents)}
+      value={allowZero && cents === 0 && value !== '' ? ZERO : centsToDisplay(cents)}
       placeholder={placeholder}
+      aria-label={ariaLabel}
       onChange={handleChange}
     />
   );

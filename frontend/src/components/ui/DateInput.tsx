@@ -6,6 +6,8 @@ interface DateInputProps {
   onChange: (value: string) => void; // YYYY-MM-DD
   className?: string;
   required?: boolean;
+  max?: string; // YYYY-MM-DD
+  'aria-label'?: string;
 }
 
 function isoToDisplay(iso: string): string {
@@ -15,7 +17,7 @@ function isoToDisplay(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
-export function DateInput({ value, onChange, className = '', required }: DateInputProps) {
+export function DateInput({ value, onChange, className = '', required, max, 'aria-label': ariaLabel }: DateInputProps) {
   const ref = useRef<HTMLInputElement>(null);
 
   return (
@@ -34,6 +36,8 @@ export function DateInput({ value, onChange, className = '', required }: DateInp
         value={value}
         onChange={(e) => onChange(e.target.value)}
         required={required}
+        max={max}
+        aria-label={ariaLabel}
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
       />
     </div>

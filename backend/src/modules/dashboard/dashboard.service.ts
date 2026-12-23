@@ -19,9 +19,11 @@ import {
 } from './dashboard.types';
 import { DashboardQuery } from './dashboard.schemas';
 import { CashFlowService } from '../cash-flow/cash-flow.service';
-import { CashFlowDataset, CashFlowSummary } from '../cash-flow/cash-flow.types';
-import { sumSummaries, ZERO_SUMMARY } from '../cash-flow/cash-flow-summary.utils';
+import { CashFlowDataset } from '../cash-flow/cash-flow.types';
+import { isReserve, reservesHeldIn } from '../accounts/reserve.utils';
 import { calcAccountBalance } from '../../shared/utils/balance.utils';
+import { monthYearOf } from '../../shared/utils/date.utils';
+import { todayKey } from '../../shared/utils/user-day.utils';
 
 export class DashboardService {
   // Transações, contas, cartões e faturas vêm do retrato do CashFlowService
@@ -40,11 +42,14 @@ export class DashboardService {
     tenantId: string,
     query: DashboardQuery,
     dataset?: CashFlowDataset,
+    timeZone?: string,
   ): Promise<DashboardResponse> {
-    const now = new Date();
-    const month = query.month ?? now.getMonth() + 1;
-    const year = query.year ?? now.getFullYear();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    // Hoje é o dia do usuário, não o do servidor. As datas dos lançamentos são
+    // dias puros em UTC; por isso as contas de dias também são em UTC.
+    const today = dataset?.today ?? todayKey(timeZone);
+    const todayDate = new Date(`${today}T00:00:00.000Z`);
+    const month = query.month ?? monthYearOf(today).month;
+    const year = query.year ?? monthYearOf(today).year;
 
     // Escopo decidido pela query (D4 do plano de UX): com accountId, só
     // aquela conta; sem, consolidado de todas as contas ativas. O antigo
@@ -57,7 +62,7 @@ export class DashboardService {
     // materializa a recorrência fixa da referência: ler as transações antes
     // disso deixaria o dashboard com um retrato sem as ocorrências recém-criadas.
     const cashFlowData: CashFlowDataset =
-      dataset ?? (await this.cashFlowService.loadDataset(tenantId, month, year));
+      dataset ?? (await this.cashFlowService.loadDataset(tenantId, month, year, timeZone));
     const {
       transactions: allTransactions,
       accounts: allAccounts,
@@ -84,47 +89,34 @@ export class DashboardService {
       !scopedToAccount || ownerAccountId === accountId;
 
     // Resumo mensal centralizado no CashFlowService (fonte única de verdade):
-    // em modo por conta, é o resumo da própria conta; em modo consolidado,
-    // soma o resumo de cada conta ativa (mesma lógica de cálculo, sem duplicar
-    // regra de negócio aqui). Os dois caminhos reaproveitam o retrato já lido,
-    // então o custo não cresce com o número de contas.
-    let monthSummary: CashFlowSummary;
-    if (scopedToAccount) {
-      monthSummary = (
-        await this.cashFlowService.getCashFlow(tenantId, { month, year, accountId: accountId! }, cashFlowData)
-      ).summary;
-    } else {
-      const flows = await this.cashFlowService.getCashFlowMany(
-        tenantId,
-        month,
-        year,
-        activeAccounts.map((a) => a.id),
-        cashFlowData,
-      );
-      monthSummary = flows.reduce((acc, cf) => sumSummaries(acc, cf.summary), ZERO_SUMMARY);
-    }
+    // em modo por conta, é o resumo da própria conta; em modo consolidado, o de
+    // Movimentações em "Todas as contas" (com as reservas fora do saldo). Os
+    // dois caminhos reaproveitam o retrato já lido.
+    const { summary: monthSummary } = scopedToAccount
+      ? await this.cashFlowService.getCashFlow(tenantId, { month, year, accountId: accountId! }, cashFlowData)
+      : await this.cashFlowService.getConsolidatedCashFlow(tenantId, month, year, cashFlowData);
 
     // ── Saldos atuais das contas (não relativos ao mês) ─────────────────────────
-    // Em modo por conta, accounts.list/totalBalance mostram só a conta
-    // selecionada — em modo consolidado, todas as contas ativas.
-    // isReserve (E8): a flag de reserva automática agora fica na conta de
-    // ORIGEM (não mais na própria conta marcada) — "é reserva" passa a
-    // significar "é destino de alguma regra de reserva ativa".
-    const reserveTargetIds = new Set(
-      activeAccounts
-        .filter((a) => a.autoReserveEnabled && a.autoReserveTargetAccountId)
-        .map((a) => a.autoReserveTargetAccountId as string),
-    );
+    // Em modo por conta, a conta selecionada e as reservas guardadas nela — em
+    // modo consolidado, todas as contas ativas.
     const balanceAccounts = scopedToAccount
-      ? activeAccounts.filter((a) => a.id === accountId)
+      ? activeAccounts.filter((a) => a.id === accountId || (isReserve(a) && a.heldInAccountId === accountId))
       : activeAccounts;
     const accountBalances = balanceAccounts.map((a) => ({
       id: a.id,
       name: a.name,
       balance: calcAccountBalance(a, allTransactions),
-      isReserve: reserveTargetIds.has(a.id),
+      isReserve: isReserve(a),
+      heldInAccountId: a.heldInAccountId ?? null,
+      reserved: reservesHeldIn(activeAccounts, a.id).reduce(
+        (s, r) => s + calcAccountBalance(r, allTransactions),
+        0,
+      ),
     }));
-    const totalBalance = accountBalances.reduce((s, a) => s + a.balance, 0);
+    const sumBalances = (reserve: boolean) =>
+      accountBalances.filter((a) => a.isReserve === reserve).reduce((s, a) => s + a.balance, 0);
+    const freeBalance = sumBalances(false);
+    const reservedBalance = sumBalances(true);
 
     // ── Upcoming dues ───────────────────────────────────────────────────────────
     // Tudo que está pendente e venceu (qualquer data antes de hoje) + o que
@@ -132,10 +124,7 @@ export class DashboardService {
     // "A receber" do Início — entradas. Datas comparadas como YYYY-MM-DD
     // (sem passar por Date) para não sofrer o deslocamento de fuso.
     const dayKey = (iso: string) => iso.slice(0, 10);
-    const localKey = (d: Date) =>
-      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const todayKey = localKey(today);
-    const cutoffKey = localKey(new Date(today.getTime() + query.upcomingDays * 24 * 60 * 60 * 1000));
+    const cutoffKey = dayKey(new Date(todayDate.getTime() + query.upcomingDays * 24 * 60 * 60 * 1000).toISOString());
     const isDueOrOverdue = (iso: string) => dayKey(iso) <= cutoffKey;
 
     const DUE_TYPE_BY_TX: Partial<Record<TransactionType, DueType>> = {
@@ -159,7 +148,7 @@ export class DashboardService {
         dueDate: t.expectedDate,
         amount: t.amount,
         status: t.status,
-        overdue: dayKey(t.expectedDate) < todayKey,
+        overdue: dayKey(t.expectedDate) < today,
       }));
 
     const upcomingInvoiceDues: UpcomingDue[] = allInvoices
@@ -178,12 +167,44 @@ export class DashboardService {
           dueDate: inv.dueDate,
           amount: inv.totalAmount,
           status: inv.status,
-          overdue: dayKey(inv.dueDate) < todayKey,
+          overdue: dayKey(inv.dueDate) < today,
         };
       });
 
+    // Transferências pendentes, uma linha por par: aporte ("Guardar") e entre
+    // contas comuns. Retirada de reserva não é uma obrigação e fica de fora.
+    const accountById = new Map(allAccounts.map((a) => [a.id, a]));
+    const pendingTransfers = allTransactions.filter(
+      (t) => t.type === TransactionType.TRANSFER && t.status === TransactionStatus.PENDING && t.transferGroupId,
+    );
+    const incomingByGroup = new Map(
+      pendingTransfers.filter((t) => t.targetAccountId).map((t) => [t.transferGroupId, t]),
+    );
+    const upcomingTransferDues: UpcomingDue[] = pendingTransfers.flatMap((t) => {
+      const source = accountById.get(t.sourceAccountId ?? '');
+      const target = accountById.get(incomingByGroup.get(t.transferGroupId)?.targetAccountId ?? '');
+      if (!source || !target || isReserve(source) || !isDueOrOverdue(t.expectedDate)) return [];
+      const saving = isReserve(target);
+      const inScope = scopedToAccount
+        ? source.id === accountId || (!saving && target.id === accountId)
+        : source.active;
+      if (!inScope) return [];
+      return [{
+        type: saving ? DueType.SAVING : DueType.TRANSFER,
+        id: t.transferGroupId as string,
+        description: t.description,
+        dueDate: t.expectedDate,
+        amount: t.amount,
+        status: t.status,
+        overdue: dayKey(t.expectedDate) < today,
+        sourceAccountId: source.id,
+        sourceAccountName: source.name,
+        targetAccountName: target.name,
+      }];
+    });
+
     // Atrasados primeiro; dentro de cada grupo, por data.
-    const upcomingDues = [...upcomingTxDues, ...upcomingInvoiceDues].sort(
+    const upcomingDues = [...upcomingTxDues, ...upcomingInvoiceDues, ...upcomingTransferDues].sort(
       (x, y) => Number(y.overdue) - Number(x.overdue) || dayKey(x.dueDate).localeCompare(dayKey(y.dueDate)),
     );
 
@@ -196,7 +217,7 @@ export class DashboardService {
         (t.type === TransactionType.PAYMENT ||
           t.type === TransactionType.EXTRA_EXPENSE) &&
         matchesScope(t.sourceAccountId) &&
-        new Date(t.expectedDate) < today,
+        dayKey(t.expectedDate) < today,
     );
     if (overduePayments.length > 0) {
       alerts.push({
@@ -211,7 +232,7 @@ export class DashboardService {
         t.type === TransactionType.INCOME &&
         t.status === TransactionStatus.PENDING &&
         matchesScope(t.targetAccountId) &&
-        new Date(t.expectedDate) < today,
+        dayKey(t.expectedDate) < today,
     );
     if (overdueReceivables.length > 0) {
       alerts.push({
@@ -221,7 +242,7 @@ export class DashboardService {
       });
     }
 
-    const sevenDaysCutoff = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const sevenDaysCutoff = new Date(todayDate.getTime() + 7 * 24 * 60 * 60 * 1000);
     const invoicesDueSoon = allInvoices.filter((inv) => {
       if (inv.status !== InvoiceStatus.OPEN) return false;
       if (!matchesScope(invoicePayerAccountId(inv))) return false;
@@ -361,7 +382,9 @@ export class DashboardService {
       year,
       accounts: {
         list: accountBalances,
-        totalBalance,
+        totalBalance: freeBalance + reservedBalance,
+        freeBalance,
+        reservedBalance,
       },
       monthSummary,
       upcomingDues,

@@ -142,6 +142,9 @@ O arquivo é o `.json` gerado pela própria exportação de backup. **Restaurar 
 - Valores em **centavos inteiros** (`150000` = R$ 1.500,00); percentual de imposto em pontos-base (`600` = 6%).
 - Campos desconhecidos só são aceitos com valor simples (sem objetos ou listas).
 - Tipos de conta não fazem parte do arquivo.
+- `closedAt` (opcional, em contas): data e hora em que a conta foi encerrada; só vale com `active: false`. Inativa sem ele = desativada, fora de "Todas as contas".
+- Contas aceitam dois campos opcionais: `isReserve` (é uma reserva) e `heldInAccountId` (`id` da conta comum onde ela está guardada; `null` = fora das contas do app). Backups antigos, sem eles, restauram normalmente. Se a conta apontada não existir, estiver inativa ou for outra reserva, a reserva volta como fora das contas.
+- Atualizações de saldo de reserva são itens de `financialTransactions` com `type: "ADJUSTMENT"`: `amount` é a diferença (0 = só conferido), com a conta em `targetAccountId` (aumento) ou `sourceAccountId` (queda) e o motivo em `notes`. Backups antigos, sem elas, restauram normalmente.
 
 ---
 

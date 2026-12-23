@@ -4,9 +4,10 @@
   "title": "Relatório do extrato",
   "balances": {
     "sectionTitle": "Saldo por conta",
-    "total": "Total Geral",
     "initial": "Saldo inicial",
-    "final": "Saldo final"
+    "final": "Saldo final",
+    "free": "Livre",
+    "reserved": "Reservado"
   },
   "summary": {
     "sectionTitle": "Resumo de {{monthYear}}",
@@ -17,17 +18,26 @@
     "creditCardInvoices": "Faturas de cartão",
     "betweenAccounts": "Entre suas contas (líquido)",
     "totalExpenses": "Total de saídas",
+    "advanceIncome": "Recebido adiantado de outros meses",
+    "advanceExpenses": "Pago adiantado de outros meses",
+    "advanceBetweenAccounts": "Adiantado entre suas contas",
     "finalBalance": "Saldo final",
     "expected": "Previsto",
     "realized": "Realizado",
     "income": "Entradas",
     "pendingIncome": "Entradas a receber no mês ({{count}})",
-    "pendingExpenses": "Saídas a pagar no mês ({{count}})"
+    "pendingExpenses": "Saídas a pagar no mês ({{count}})",
+    "reserveTransfers": "Guardado (−) ou retirado (+) de reservas",
+    "reserveExpenses": "Pago direto das reservas",
+    "reserveIncome": "Recebido direto nas reservas",
+    "advanceReserveTransfers": "Adiantado com reservas",
+    "adjustments": "Saldo atualizado (ajustes)",
+    "freeInitial": "Livre no início",
+    "freeFinal": "Livre no fim"
   },
   "category": {
     "incomeByCategory": "Receitas por Categoria",
-    "expensesByCategory": "Gastos por Categoria",
-    "empty": "Sem lançamentos no período."
+    "expensesByCategory": "Gastos por Categoria"
   },
   "evolution": {
     "sectionTitle": "Evolução dos Últimos Meses",
@@ -70,7 +80,8 @@
     "incomes": "Entradas",
     "expenses": "Saídas",
     "cards": "Cartões de crédito",
-    "transfers": "Transferências"
+    "transfers": "Transferências",
+    "adjustments": "Atualizações de saldo"
   },
   "cards": {
     "due": "venc.",
@@ -88,6 +99,12 @@
   "transfers": {
     "from": "De",
     "to": "Para",
-    "autoReserve": "reserva automática"
+    "autoReserve": "reserva automática",
+    "save": "Guardar: {{name}}",
+    "withdraw": "Retirar: {{name}}"
+  },
+  "adjustments": {
+    "reason": "Motivo",
+    "total": "Total das atualizações"
   }
 }

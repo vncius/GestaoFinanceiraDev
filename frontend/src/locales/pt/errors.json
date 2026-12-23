@@ -93,6 +93,9 @@
     "notPaid": "Só faturas pagas podem ser desmarcadas."
   },
   "transaction": {
+    "invalidPaymentDate": "Data de pagamento inválida.",
+    "paymentDateInFuture": "A data de pagamento não pode ser futura.",
+    "notSettledCannotDate": "Só dá para corrigir a data do que já foi pago ou recebido.",
     "updateScopeRequired": "Informe se deseja alterar só este mês ou também os próximos.",
     "canceledCannotEdit": "Lançamentos cancelados não podem ser editados.",
     "reversedCannotEdit": "Lançamentos desfeitos não podem ser editados.",
@@ -136,10 +139,19 @@
   "account": {
     "notFound": "Conta não encontrada",
     "mainReserveConflict": "A conta principal e a conta de reserva não podem ser a mesma. Escolha contas diferentes para não bugar os saldos.",
-    "paysCreditCard": "Esta conta paga a fatura de: {{cards}}. Troque a conta pagadora desses cartões antes de desativá-la.",
     "autoReserveTargetRequired": "Selecione a conta de destino da reserva automática.",
     "autoReserveSameAccount": "A conta de origem e destino da reserva automática devem ser diferentes.",
-    "autoReserveTargetNotFound": "Conta de destino da reserva automática não encontrada ou inativa."
+    "autoReserveTargetNotFound": "Conta de destino da reserva automática não encontrada ou inativa.",
+    "closed": "A conta {{account}} está encerrada. Para lançar ou mudar algo nela, reabra a conta em Configurações → Contas.",
+    "closeBlocked": "Ainda há algo a resolver nesta conta antes de encerrar. Confira a lista atualizada.",
+    "alreadyOpen": "Esta conta já está aberta.",
+    "holdsReservesCannotMark": "Esta conta guarda as reservas: {{reserves}}. Mude o \"Guardada em\" delas antes de marcar esta conta como reserva.",
+    "reserveNeedsAccount": "Você precisa de pelo menos uma conta comum ativa. Crie outra conta antes de marcar esta como reserva.",
+    "reserveHolderInvalid": "Escolha uma conta comum ativa para guardar a reserva, ou deixe \"Fora das contas do app\".",
+    "balanceUpdateInFuture": "A data da atualização não pode ser futura.",
+    "balanceUpdateInvalidDate": "Informe uma data válida.",
+    "balanceUpdateNotReserve": "Só o saldo de uma reserva pode ser atualizado.",
+    "balanceUpdateNotFound": "Esta atualização de saldo não existe mais. Recarregue a página."
   },
   "accountType": {
     "notFound": "Tipo de conta não encontrado"

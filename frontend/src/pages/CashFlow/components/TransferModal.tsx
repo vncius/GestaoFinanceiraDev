@@ -12,7 +12,12 @@ import { toInputDate, defaultEntryDateISO } from '../../../utils/date';
 import { useDialog } from '../../../contexts/DialogContext';
 import { getMissingFields, missingFieldsMessage } from '../../../utils/validation';
 import { sortByName } from '../../../utils/sort';
+import { closedAmong, regularAccounts } from '../../../utils/accounts';
+import { ClosedAccountNote, LOCKED_FIELDSET } from '../../../components/ui/ClosedAccountNote';
+import { AccountOptions } from '../../../components/ui/AccountOptions';
 import { Field, INPUT } from './shared';
+import { actualDayKey } from '../movements';
+import { isFutureDay, PaymentDateField } from '../../../components/movement/PaymentDateField';
 
 interface TransferFormState {
   description: string;
@@ -21,6 +26,7 @@ interface TransferFormState {
   sourceAccountId: string;
   targetAccountId: string;
   notes: string;
+  repeat: boolean;
 }
 
 export function TransferModal({
@@ -28,12 +34,14 @@ export function TransferModal({
   onClose,
   item,
   accountId,
+  defaultTargetId,
   accounts,
   month,
   year,
   onSave,
   isSaving,
   onSettle,
+  onPaymentDate,
   onRevert,
   onDelete,
 }: {
@@ -41,18 +49,26 @@ export function TransferModal({
   onClose: () => void;
   item?: TransferFlowItem;
   accountId: string;
+  // Destino sugerido numa transferência nova (a reserva aberta na tela).
+  defaultTargetId?: string;
   accounts: Account[];
   month: number;
   year: number;
-  onSave: (data: CreateTransferPayload) => void;
+  // `paidOn` só vem quando o dia em que foi feita também mudou.
+  onSave: (data: CreateTransferPayload, paidOn?: string) => void;
   isSaving: boolean;
-  onSettle?: (transferGroupId: string) => void;
+  onSettle?: (transferGroupId: string, paidOn?: string) => void;
+  // Correção só do dia em que foi feita (vale para as duas contas).
+  onPaymentDate?: (transferGroupId: string, paidOn: string) => void;
   onRevert?: (transferGroupId: string) => void;
   onDelete?: (item: TransferFlowItem) => void;
 }) {
   const { t } = useTranslation('cashFlow');
   const isEdit = !!item;
-  const activeAccounts = sortByName(accounts.filter((a) => a.active));
+  // As pontas da própria transferência continuam na lista mesmo já encerradas.
+  const ends = item ? [item.accountId, item.counterpartAccountId] : [];
+  const activeAccounts = sortByName(accounts.filter((a) => a.active || ends.includes(a.id)));
+  const closedAccount = closedAmong(accounts, ...ends);
 
   const init = (): TransferFormState => {
     if (item) {
@@ -67,9 +83,11 @@ export function TransferModal({
         sourceAccountId: isOut ? ownAccountId : item.counterpartAccountId,
         targetAccountId: isOut ? item.counterpartAccountId : ownAccountId,
         notes: item.notes ?? '',
+        repeat: item.recurrence === 'FIXED',
       };
     }
-    const fallbackTarget = activeAccounts.find((a) => a.id !== accountId)?.id ?? '';
+    const others = activeAccounts.filter((a) => a.id !== accountId);
+    const fallbackTarget = defaultTargetId ?? (regularAccounts(others)[0] ?? others[0])?.id ?? '';
     return {
       description: '',
       amount: '',
@@ -77,12 +95,24 @@ export function TransferModal({
       sourceAccountId: accountId,
       targetAccountId: fallbackTarget,
       notes: '',
+      repeat: false,
     };
   };
 
   const [form, setForm] = useState<TransferFormState>(init);
+  // Como o formulário abriu: diz se algo além do dia em que foi feita mudou.
+  const [initial, setInitial] = useState<TransferFormState>(form);
   const [lastOpen, setLastOpen] = useState(false);
-  if (open && !lastOpen) { setForm(init()); setLastOpen(true); }
+  const done = item?.status === 'PAID' || item?.status === 'RECEIVED';
+  const storedPaidOn = done && item?.actualDate ? actualDayKey(item.actualDate) : '';
+  const [paidOn, setPaidOn] = useState(storedPaidOn);
+  if (open && !lastOpen) {
+    const next = init();
+    setForm(next);
+    setInitial(next);
+    setPaidOn(storedPaidOn);
+    setLastOpen(true);
+  }
   if (!open && lastOpen) setLastOpen(false);
 
   const { alert } = useDialog();
@@ -101,14 +131,24 @@ export function TransferModal({
       await alert(t('transferModal.validation.sameAccount'));
       return;
     }
-    onSave({
+    const newPaidOn = done && paidOn && paidOn !== storedPaidOn ? paidOn : undefined;
+    if (newPaidOn && isFutureDay(newPaidOn)) { await alert(t('paymentDate.future', { ns: 'common' })); return; }
+    if (newPaidOn && onPaymentDate && JSON.stringify(form) === JSON.stringify(initial)) {
+      onPaymentDate(item!.transferGroupId, newPaidOn);
+      onClose();
+      return;
+    }
+    const payload: CreateTransferPayload = {
       description: form.description,
       amount,
       date: new Date(form.date).toISOString(),
       sourceAccountId: form.sourceAccountId,
       targetAccountId: form.targetAccountId,
       notes: form.notes || null,
-    });
+      ...(!isEdit && form.repeat ? { recurrence: 'FIXED' as const } : {}),
+    };
+    if (newPaidOn) onSave(payload, newPaidOn);
+    else onSave(payload);
   }
 
   const set = (k: keyof TransferFormState) => (
@@ -125,7 +165,7 @@ export function TransferModal({
       title={isEdit ? t('transferModal.title.edit') : t('transferModal.title.new')}
       footer={
         <>
-          {isEdit && (isPending || isSettled) && onDelete && (
+          {isEdit && !closedAccount && (isPending || isSettled) && onDelete && (
             <button
               type="button"
               title={t('transferModal.delete')}
@@ -137,16 +177,21 @@ export function TransferModal({
             </button>
           )}
           <Button variant="secondary" onClick={onClose}>{t('transferModal.cancel')}</Button>
-          {isEdit && isPending && onSettle && (
+          {isEdit && !closedAccount && isPending && onSettle && (
             <Button
               variant="secondary"
               icon={<Check size={14} />}
-              onClick={() => { onSettle(item!.transferGroupId); onClose(); }}
+              onClick={() => {
+                if (paidOn && isFutureDay(paidOn)) { void alert(t('paymentDate.future', { ns: 'common' })); return; }
+                if (paidOn) onSettle(item!.transferGroupId, paidOn);
+                else onSettle(item!.transferGroupId);
+                onClose();
+              }}
             >
               {t('transferModal.settle')}
             </Button>
           )}
-          {isEdit && isSettled && onRevert && (
+          {isEdit && !closedAccount && isSettled && onRevert && (
             <Button
               variant="secondary"
               icon={<RotateCcw size={14} />}
@@ -163,19 +208,17 @@ export function TransferModal({
         <Field label={t('transferModal.fields.description')}>
           <input className={INPUT} value={form.description} onChange={set('description')} required />
         </Field>
+        {closedAccount && <ClosedAccountNote name={closedAccount.name} />}
+        <fieldset disabled={!!closedAccount} className={`space-y-4 ${closedAccount ? LOCKED_FIELDSET : 'min-w-0'}`}>
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('transferModal.fields.sourceAccount')}>
             <select className={INPUT} value={form.sourceAccountId} onChange={set('sourceAccountId')}>
-              {activeAccounts.map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
-              ))}
+              <AccountOptions accounts={activeAccounts} />
             </select>
           </Field>
           <Field label={t('transferModal.fields.targetAccount')}>
             <select className={INPUT} value={form.targetAccountId} onChange={set('targetAccountId')}>
-              {activeAccounts.map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
-              ))}
+              <AccountOptions accounts={activeAccounts} />
             </select>
           </Field>
         </div>
@@ -187,10 +230,32 @@ export function TransferModal({
               onChange={(v) => setForm((f) => ({ ...f, amount: v }))}
             />
           </Field>
-          <Field label={t('transferModal.fields.date')}>
+          <Field label={t(!isEdit && form.repeat ? 'transferModal.fields.firstDate' : 'transferModal.fields.date')}>
             <DateInput className={INPUT} value={form.date} onChange={(v) => setForm((f) => ({ ...f, date: v }))} required />
           </Field>
         </div>
+        </fieldset>
+        {isEdit ? form.repeat && (
+          <p className="text-xs text-gray-600 dark:text-gray-300">{t('transferModal.repeats')}</p>
+        ) : (
+          <div>
+            <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200 cursor-pointer">
+              <input
+                type="checkbox"
+                className="rounded"
+                checked={form.repeat}
+                onChange={(e) => setForm((f) => ({ ...f, repeat: e.target.checked }))}
+              />
+              {t('transferModal.fields.repeat')}
+            </label>
+            {form.repeat && (
+              <p className="ml-6 mt-1 text-xs text-gray-500 dark:text-gray-400">{t('transferModal.fields.repeatHint')}</p>
+            )}
+          </div>
+        )}
+        {isEdit && open && (isPending || isSettled) && (
+          <PaymentDateField action="done" settled={isSettled} value={paidOn} onChange={setPaidOn} />
+        )}
         <Field label={t('transferModal.fields.notes')}>
           <textarea className={INPUT} rows={2} value={form.notes} onChange={set('notes')} />
         </Field>

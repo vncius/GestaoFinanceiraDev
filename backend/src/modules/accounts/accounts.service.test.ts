@@ -155,27 +155,84 @@ describe('AccountsService — Reserva automática (E8)', () => {
   });
 });
 
-describe('AccountsService — conta pagadora de cartão (U2)', () => {
-  function buildWithCards(cards: { name: string; defaultPaymentAccountId: string | null }[]) {
-    const repo = new FakeAccountsRepo();
-    const cardsRepo = { findActive: async () => cards as never[] };
-    return { repo, service: new AccountsService(repo, cardsRepo) };
+describe('AccountsService — reservas', () => {
+  async function setup() {
+    const ctx = buildService();
+    const main = await seedAccount(ctx.repo, { name: 'Principal' });
+    const other = await seedAccount(ctx.repo, { name: 'Caminhão' });
+    const update = (a: Account, input: object, tenantId = TENANT_ID) =>
+      ctx.service.update(a.id, updateAccountSchema.parse(input), tenantId);
+    return { ...ctx, main, other, update };
   }
 
-  it('não desativa conta que paga a fatura de um cartão ativo', async () => {
-    const pagadora = { id: randomUUID() };
-    const { repo, service } = buildWithCards([{ name: 'Nubank', defaultPaymentAccountId: pagadora.id }]);
-    await seedAccount(repo, { id: pagadora.id });
+  it('marca, troca o "guardada em" e desmarca, sem tocar em mais nada', async () => {
+    const { repo, main, other, update } = await setup();
+    const family = await seedAccount(repo, { name: 'Família', initialBalance: 1234 });
+    const before = { ...family };
 
-    await expect(service.delete(pagadora.id, TENANT_ID)).rejects.toMatchObject({ code: 'account.paysCreditCard' });
-    expect(repo.items[0].active).toBe(true);
+    expect(await update(family, { isReserve: true })).toMatchObject({ isReserve: true, heldInAccountId: null });
+    expect(await update(family, { heldInAccountId: main.id })).toMatchObject({ isReserve: true, heldInAccountId: main.id });
+    expect(await update(family, { isReserve: true, heldInAccountId: other.id })).toMatchObject({ heldInAccountId: other.id });
+    // Editar outro campo não mexe na reserva.
+    expect(await update(family, { name: 'Família' })).toMatchObject({ isReserve: true, heldInAccountId: other.id });
+    expect(await update(family, { isReserve: false })).toEqual({
+      ...before, isReserve: false, heldInAccountId: null, updatedAt: expect.any(String),
+    });
   });
 
-  it('desativa normalmente conta que não paga nenhum cartão', async () => {
-    const { repo, service } = buildWithCards([{ name: 'Nubank', defaultPaymentAccountId: randomUUID() }]);
-    const conta = await seedAccount(repo);
+  it('conta que nunca foi reserva não ganha os campos ao ser editada', async () => {
+    const { main, update } = await setup();
+    expect(await update(main, { name: 'Casa' })).not.toHaveProperty('isReserve');
+  });
 
-    await service.delete(conta.id, TENANT_ID);
-    expect(repo.items[0].active).toBe(false);
+  it('recusa guardar em si mesma, em outra reserva, em conta inativa, inexistente ou de outro tenant', async () => {
+    const { repo, update } = await setup();
+    const family = await seedAccount(repo, { name: 'Família' });
+    const reserve = await seedAccount(repo, { isReserve: true, heldInAccountId: null });
+    const inactive = await seedAccount(repo, { active: false });
+    const foreign = await seedAccount(repo, { tenantId: 'outro-tenant' });
+
+    for (const target of [family.id, reserve.id, inactive.id, foreign.id, randomUUID()]) {
+      await expect(update(family, { isReserve: true, heldInAccountId: target })).rejects.toMatchObject({
+        code: 'account.reserveHolderInvalid',
+      });
+    }
+    expect((await repo.findById(family.id, TENANT_ID))!.isReserve).toBeUndefined();
+    await expect(update(foreign, { isReserve: true })).rejects.toMatchObject({ code: 'account.notFound' });
+  });
+
+  it('create aceita uma reserva e valida o "guardada em"', async () => {
+    const { service, main } = await setup();
+    const create = (input: object) => service.create(TENANT_ID, createAccountSchema.parse({ name: 'Nova', ...input }));
+    expect(await create({ isReserve: true, heldInAccountId: main.id })).toMatchObject({ isReserve: true, heldInAccountId: main.id });
+    expect(await create({})).not.toHaveProperty('isReserve');
+    await expect(create({ isReserve: true, heldInAccountId: randomUUID() })).rejects.toMatchObject({
+      code: 'account.reserveHolderInvalid',
+    });
+  });
+
+  it('não marca como reserva a conta que guarda reserva ativa', async () => {
+    const { repo, main, update } = await setup();
+    const family = await seedAccount(repo, { name: 'Família', isReserve: true, heldInAccountId: main.id });
+
+    await expect(update(main, { isReserve: true })).rejects.toMatchObject({
+      code: 'account.holdsReservesCannotMark', statusCode: 409, params: { reserves: 'Família' },
+    });
+
+    await update(family, { heldInAccountId: null });
+    expect((await update(main, { isReserve: true })).isReserve).toBe(true);
+  });
+
+  it('reserva desativada ou de outro tenant não segura a conta', async () => {
+    const { repo, main, update } = await setup();
+    await seedAccount(repo, { isReserve: true, heldInAccountId: main.id, active: false });
+    await seedAccount(repo, { isReserve: true, heldInAccountId: main.id, tenantId: 'outro-tenant' });
+    expect((await update(main, { isReserve: true })).isReserve).toBe(true);
+  });
+
+  it('a última conta comum não pode virar reserva', async () => {
+    const { main, other, update } = await setup();
+    await update(main, { isReserve: true });
+    await expect(update(other, { isReserve: true })).rejects.toMatchObject({ code: 'account.reserveNeedsAccount' });
   });
 });

@@ -13,15 +13,16 @@ const summary = {
   expectedPayments: 100000, paidPayments: 80000, expectedExtraExpenses: 0, paidExtraExpenses: 0,
   creditCardInvoices: 20000, paidCreditCardInvoices: 0, pendingIncome: 200000, pendingIncomeCount: 1,
   pendingExpenses: 40000, pendingExpensesCount: 2, transferInflow: 0, expectedTransferInflow: 0,
-  transferOutflow: 0, expectedTransferOutflow: 0, projectedBalance: 480000, realizedBalance: 320000,
+  transferOutflow: 0, expectedTransferOutflow: 0, advanceIncome: 0, advanceExpenses: 0, advanceTransferInflow: 0, advanceTransferOutflow: 0, reserveTransfers: 0, expectedReserveTransfers: 0, advanceReserveTransfers: 0, adjustments: 0, reserveIncome: 0, expectedReserveIncome: 0, reserveExpenses: 0, expectedReserveExpenses: 0, projectedBalance: 480000, realizedBalance: 320000,
 } as CashFlowSummary;
 
 const report = (): StatementReport => ({
   month: 10, year: 2026,
   scope: { accountId: null, accountName: null },
   generatedAt: '2026-10-28T12:00:00.000Z',
+  showsFree: false,
   summary,
-  accounts: [{ id: 'a', name: 'PJ', initialBalance: 100000, balance: 320000 }],
+  accounts: [{ id: 'a', name: 'PJ', initialBalance: 100000, balance: 320000, isReserve: false, heldInAccountName: null }],
   categories: {
     income: [{ categoryId: 'c1', categoryName: 'Serviços', amount: 300000, percentage: 100 }],
     expenses: [{ categoryId: null, categoryName: 'Sem categoria', amount: 80000, percentage: 100 }],
@@ -41,7 +42,8 @@ const report = (): StatementReport => ({
       { purchaseDate: '2026-10-03T12:00:00.000Z', description: 'Loja', categoryName: null, installment: null, amount: -5000, refund: true },
     ],
   }],
-  transfers: [{ id: 't', date: '2026-10-12T12:00:00.000Z', description: 'Reserva', direction: 'out', fromAccountName: 'PJ', toAccountName: 'Ext', amount: 10000, settled: true, autoReserve: true }],
+  transfers: [{ id: 't', date: '2026-10-12T12:00:00.000Z', description: 'Reserva', direction: 'out', fromAccountName: 'PJ', toAccountName: 'Ext', amount: 10000, settled: true, autoReserve: true, reserveMove: null }],
+  adjustments: [],
 });
 
 async function load(r: StatementReport, lang: 'pt' | 'en' | 'es' = 'pt') {
@@ -55,6 +57,26 @@ describe('buildStatementXlsx', () => {
     expect((await load(report())).worksheets.map((w) => w.name)).toEqual(
       ['Resumo', 'Entradas', 'Saídas', 'Cartões', 'Transferências', 'Categorias', 'Evolução']);
     expect((await load(report(), 'en')).worksheets[0].name).toBe('Summary');
+  });
+
+  it('atualização de saldo ganha linha no resumo e aba própria com total, só quando existe', async () => {
+    const r: StatementReport = {
+      ...report(),
+      summary: { ...summary, adjustments: -5000 },
+      adjustments: [
+        { id: '1', date: '2026-10-05T12:00:00.000Z', accountName: 'Marketplace', reason: '=1+1', amount: 7000 },
+        { id: '2', date: '2026-10-20T12:00:00.000Z', accountName: 'Marketplace', reason: null, amount: -12000 },
+      ],
+    };
+    const wb = await load(r);
+    const rows = new Map<unknown, unknown>();
+    wb.getWorksheet('Resumo')!.eachRow((row) => rows.set(row.getCell(1).value, row.getCell(3).value));
+    expect(rows.get('Saldo atualizado (ajustes)')).toBe(-50);
+
+    const ws = wb.getWorksheet('Saldo atualizado')!;
+    expect([2, 3, 4].map((n) => ws.getCell(`D${n}`).value)).toEqual([70, -120, -50]);
+    expect(ws.getCell('C2').type).toBe(ExcelJS.ValueType.String);
+    for (const lang of ['en', 'es'] as const) expect((await load(r, lang)).worksheets).toHaveLength(8);
   });
 
   it('valores viram reais numéricos e datas viram data', async () => {
@@ -96,6 +118,57 @@ describe('buildStatementXlsx', () => {
     ws.eachRow((row) => row.eachCell((c) => flat.push(c.value)));
     expect(flat).toContain(3200);
     expect(flat).toContain('Todas as contas');
+  });
+
+  it('resumo mostra os adiantados só quando houver, com o sinal da soma', async () => {
+    const rowsOf = async (r: StatementReport) => {
+      const rows: unknown[][] = [];
+      (await load(r)).getWorksheet('Resumo')!.eachRow((row) => rows.push([row.getCell(1).value, row.getCell(3).value]));
+      return rows;
+    };
+    const label = 'Pago adiantado de outros meses';
+    expect((await rowsOf(report())).some(([l]) => l === label)).toBe(false);
+
+    const rows = await rowsOf({ ...report(), summary: { ...summary, advanceExpenses: 30000, advanceTransferInflow: 5000, realizedBalance: 295000 } });
+    expect(rows).toContainEqual([label, -300]);
+    expect(rows).toContainEqual(['Adiantado entre suas contas', 50]);
+    expect(rows.some(([l]) => l === 'Recebido adiantado de outros meses')).toBe(false);
+  });
+
+  it('com reservas: linhas próprias, colunas que somam até o livre e contas separadas das reservas', async () => {
+    const base = report();
+    const r: StatementReport = {
+      ...base,
+      showsFree: true,
+      // 1.000 + 3.000 − 800 − 500 guardado, com 200 dos gastos pagos pela reserva.
+      summary: { ...summary, transferOutflow: 50000, reserveTransfers: -50000, reserveExpenses: 20000, realizedBalance: 290000 },
+      accounts: [
+        { ...base.accounts[0], balance: 290000 },
+        { id: 'r', name: 'Família', initialBalance: 10000, balance: 40000, isReserve: true, heldInAccountName: 'PJ' },
+        { id: 's', name: 'Aposentadoria', initialBalance: 0, balance: 5000, isReserve: true, heldInAccountName: null },
+      ],
+      transfers: [{ ...base.transfers[0], autoReserve: false, reserveMove: { kind: 'save', reserveName: 'Família' } }],
+    };
+    const wb = await load(r);
+    const rows = new Map<unknown, unknown>();
+    const summarySheet = wb.getWorksheet('Resumo')!;
+    summarySheet.eachRow((row) => rows.set(row.getCell(1).value, row.getCell(3).value));
+
+    const column = ['Livre no início', 'Entradas', 'Saídas', 'Entre contas', 'Guardado (−) ou retirado (+) de reservas', 'Pago direto das reservas'];
+    expect(column.map((l) => rows.get(l))).toEqual([1000, 3000, -800, 0, -500, 200]);
+    expect(column.reduce((s, l) => s + (rows.get(l) as number), 0)).toBe(rows.get('Livre no fim'));
+    expect(rows.has('Recebido direto nas reservas')).toBe(false);
+    expect([rows.get('Livre'), rows.get('Reservado'), rows.get('Total')]).toEqual([2900, 450, 3350]);
+    expect(rows.get('Família (Guardada em: PJ)')).toBe(400);
+    expect(rows.get('Aposentadoria (Guardada em: Fora das contas do app)')).toBe(50);
+    expect(wb.getWorksheet('Transferências')!.getCell('B2').value).toBe('Guardar: Família (Reserva)');
+  });
+
+  it('sem reservas, o resumo não ganha nenhuma linha', async () => {
+    const labels: unknown[] = [];
+    (await load(report())).getWorksheet('Resumo')!.eachRow((row) => labels.push(row.getCell(1).value));
+    expect(labels.filter((l) => /reserva|livre/i.test(String(l)))).toEqual([]);
+    expect(labels).toContain('Saldo final');
   });
 
   it('sem lançamentos gera as abas com aviso, sem quebrar', async () => {

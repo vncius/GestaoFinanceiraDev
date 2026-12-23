@@ -55,5 +55,101 @@
     "newPlaceholder": "New category name",
     "create": "Create",
     "cancel": "Cancel"
+  },
+  "reserves": {
+    "group": "Reserves",
+    "heldIn": "Kept in {{account}}",
+    "outside": "Outside the app accounts",
+    "lines": {
+      "saved": "Saved to reserves",
+      "savedTooltip": "Moved from free money into reserves this month. It does not count as spending.",
+      "withdrawn": "Taken from reserves",
+      "withdrawnTooltip": "Moved from reserves back to free money this month. It does not count as income.",
+      "paid": "Paid straight from reserves",
+      "paidTooltip": "Already counted in \"Out\", but a reserve paid for it: free money did not go down.",
+      "received": "Received straight into reserves",
+      "receivedTooltip": "Already counted in \"In\", but it went to a reserve: free money did not go up.",
+      "advanceSaved": "Saved early for other months",
+      "advanceSavedTooltip": "Already in the reserves, but it belongs to later months.",
+      "advanceWithdrawn": "Taken early for other months",
+      "advanceWithdrawnTooltip": "Already out of the reserves, but it belongs to later months.",
+      "expectedSaved": "Expected to save to reserves",
+      "expectedSavedTooltip": "Still to move from free money into reserves.",
+      "expectedWithdrawn": "Expected to take from reserves",
+      "expectedWithdrawnTooltip": "Still to move from reserves back to free money.",
+      "expectedPaid": "Expected to be paid straight from reserves",
+      "expectedPaidTooltip": "Already counted in \"Expected to pay\", but a reserve will pay for it: free money does not go down.",
+      "expectedReceived": "Expected straight into reserves",
+      "expectedReceivedTooltip": "Already counted in \"Expected to receive\", but it goes to a reserve: free money does not go up."
+    }
+  },
+  "balanceUpdate": {
+    "update": "Update balance",
+    "history": "History",
+    "updateOf": "Update balance of {{name}}",
+    "historyOf": "History of {{name}}",
+    "formTitle": "Update balance: {{name}}",
+    "editTitle": "Correct update: {{name}}",
+    "historyTitle": "Progress of {{name}}",
+    "deleteTitle": "Delete update",
+    "balanceNow": "How much is there now",
+    "balanceOnDate": "How much was there on that day",
+    "date": "Date",
+    "reason": "Reason (optional)",
+    "reasonPlaceholder": "E.g.: earnings of the month",
+    "future": "The date cannot be in the future.",
+    "computed": "Balance in the app on {{date}}",
+    "difference": "Difference",
+    "calculating": "Calculating...",
+    "previewError": "Could not calculate the difference.",
+    "retry": "Try again",
+    "noDifference": "No difference: it is recorded that you checked it.",
+    "notExpense": "The difference only changes the reserve balance. It does not count as income or spending.",
+    "laterMovements": "There are transactions after that date ({{amount}}). Today's balance will be {{balance}}.",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteText": "Delete the update of {{date}} ({{difference}})? The reserve balance will be calculated without it.",
+    "loading": "Loading history...",
+    "loadError": "Could not load the history.",
+    "currentBalance": "Balance today",
+    "byMonth": "By month",
+    "updates": "Updates",
+    "empty": "No updates yet. Enter how much is in the reserve to start tracking it.",
+    "showAllMonths": "Show all months ({{count}})",
+    "columns": {
+      "month": "Month",
+      "contributions": "Set aside",
+      "adjustments": "Change",
+      "direct": "Direct",
+      "balance": "Balance"
+    },
+    "legend": "Balance: at the end of the month. Set aside: what you saved minus what you took out. Change: difference from the balance updates (\"—\" = month with no update).",
+    "legendDirect": "Direct: spending and income recorded in the reserve itself.",
+    "fromTo": "From {{from}} to {{to}}",
+    "checked": "Checked, no difference",
+    "edit": "Correct update of {{date}}",
+    "remove": "Delete update of {{date}}",
+    "closed": "Closed account: the history is read-only. To correct it, reopen the account in Settings → Accounts.",
+    "notReserve": "This account is no longer a reserve: old updates can only be deleted."
+  },
+  "paymentDate": {
+    "otherDay": {
+      "paid": "Paid on another day?",
+      "received": "Received on another day?",
+      "done": "Done on another day?"
+    },
+    "label": {
+      "paid": "Payment date",
+      "received": "Date received",
+      "done": "Date done"
+    },
+    "pendingHint": {
+      "paid": "Used when you mark it as paid.",
+      "received": "Used when you mark it as received.",
+      "done": "Used when you mark it as done."
+    },
+    "correctHint": "Only the day changes: the item stays in the same month.",
+    "future": "The payment date cannot be in the future."
   }
 }

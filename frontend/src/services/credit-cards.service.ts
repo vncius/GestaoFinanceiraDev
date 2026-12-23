@@ -29,7 +29,8 @@ export interface CreateCardEntryPayload {
 
 export interface PayInvoicePayload {
   paymentAccountId?: string | null;
-  paymentDate?: string;
+  // Dia em que foi paga (AAAA-MM-DD), quando não é hoje.
+  actualDate?: string;
 }
 
 export const CreditCardsService = {
@@ -52,6 +53,9 @@ export const CreditCardsService = {
 
   getFlow: (id: string, month: number, year: number): Promise<CardFlowResponse> =>
     api.get<CardFlowResponse>(`/credit-cards/${id}/flow`, { params: { month, year } }).then((r) => r.data),
+
+  setInvoicePaymentDate: (cardId: string, invoiceId: string, actualDate: string): Promise<CreditCardInvoice> =>
+    api.put<CreditCardInvoice>(`/credit-cards/${cardId}/invoices/${invoiceId}/payment-date`, { actualDate }).then((r) => r.data),
 
   createEntry: (
     cardId: string,

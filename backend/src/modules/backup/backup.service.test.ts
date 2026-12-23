@@ -309,6 +309,49 @@ describe('BackupService — export/import backup', () => {
     expect(attackerAccounts).toHaveLength(0);
   });
 
+  it('restaura reservas com o "guardada em" apontando para a mesma conta, inclusive em outro tenant', async () => {
+    const main = await ctx.accountsRepo.create(makeAccount(TENANT_ID, { name: 'Principal' }));
+    await ctx.accountsRepo.create(makeAccount(TENANT_ID, { name: 'Família', isReserve: true, heldInAccountId: main.id }));
+    await ctx.accountsRepo.create(makeAccount(TENANT_ID, { name: 'Aposentadoria', isReserve: true, heldInAccountId: null }));
+    const bundle = JSON.parse(JSON.stringify(await ctx.service.exportBackup(TENANT_ID))) as BackupBundle;
+
+    for (const tenant of [TENANT_ID, OTHER_TENANT_ID]) {
+      const fresh = buildService();
+      await fresh.service.importBackup(tenant, bundle);
+      const byName = new Map((await fresh.accountsRepo.findAll(tenant)).map((a) => [a.name, a]));
+      expect(byName.get('Família')).toMatchObject({ isReserve: true, heldInAccountId: byName.get('Principal')!.id });
+      expect(byName.get('Aposentadoria')).toMatchObject({ isReserve: true, heldInAccountId: null });
+      expect(byName.get('Principal')!.isReserve).toBeUndefined();
+    }
+  });
+
+  it('backup antigo, sem os campos de reserva, restaura as contas como estavam', async () => {
+    const old = makeAccount(TENANT_ID, { name: 'Antiga' });
+    await ctx.accountsRepo.create(old);
+    const fresh = buildService();
+    await fresh.service.importBackup(TENANT_ID, await ctx.service.exportBackup(TENANT_ID));
+    expect(await fresh.accountsRepo.findAll(TENANT_ID)).toEqual([old]);
+  });
+
+  it('"guardada em" inválido no arquivo vira "fora das contas do app"', async () => {
+    const main = makeAccount(TENANT_ID, { name: 'Principal' });
+    const inactive = makeAccount(TENANT_ID, { name: 'Inativa', active: false });
+    const reserve = makeAccount(TENANT_ID, { name: 'R0', isReserve: true, heldInAccountId: main.id });
+    // R1–R3 em reserva, inativa e inexistente; "Comum" não é reserva.
+    const targets = [reserve.id, inactive.id, 'nao-existe'];
+    const broken = targets.map((heldInAccountId, i) => makeAccount(TENANT_ID, { name: `R${i + 1}`, isReserve: true, heldInAccountId }));
+    const regular = makeAccount(TENANT_ID, { name: 'Comum', heldInAccountId: main.id });
+    const bundle = await ctx.service.exportBackup(TENANT_ID);
+    bundle.data.accounts = [main, inactive, reserve, ...broken, regular];
+
+    await ctx.service.importBackup(TENANT_ID, bundle);
+
+    const held = (await ctx.accountsRepo.findAll(TENANT_ID)).map((a) => [a.name, a.heldInAccountId ?? null]);
+    expect(held).toEqual([
+      ['Principal', null], ['Inativa', null], ['R0', main.id], ['R1', null], ['R2', null], ['R3', null], ['Comum', null],
+    ]);
+  });
+
   it('import does not touch other tenants\' data in the same store', async () => {
     await ctx.accountsRepo.create(makeAccount(OTHER_TENANT_ID, { name: 'Preservada' }));
     const bundle = await ctx.service.exportBackup(TENANT_ID); // empty for TENANT_ID

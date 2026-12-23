@@ -73,6 +73,12 @@ describe('importBackupSchema', () => {
     ).toThrow();
   });
 
+  it('leva a marca de reserva e o "guardada em", e recusa tipo errado', () => {
+    const accounts = [{ id: 'a1' }, { id: 'r1', isReserve: true, heldInAccountId: 'a1' }, { id: 'r2', isReserve: true, heldInAccountId: null }];
+    expect(importBackupSchema.parse(bundle({ accounts })).bundle.data.accounts).toEqual(accounts);
+    expect(() => importBackupSchema.parse(bundle({ accounts: [{ id: 'r1', isReserve: 'sim' }] }))).toThrow();
+  });
+
   it('aceita e preserva a categoria vazia do pagamento de fatura', () => {
     const entry = { id: 'e1', creditCardId: 'c1', entryType: 'PAYMENT', expenseCategoryId: '', totalAmount: -10000 };
     const parsed = importBackupSchema.parse(bundle({ creditCardEntries: [entry] }));

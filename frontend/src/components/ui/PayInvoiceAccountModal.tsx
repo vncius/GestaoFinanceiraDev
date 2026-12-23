@@ -4,12 +4,15 @@ import { Account } from '../../types';
 import { Modal } from './Modal';
 import { Button } from './Button';
 import { sortByName } from '../../utils/sort';
+import { regularAccounts } from '../../utils/accounts';
+import { isFutureDay, PaymentDateField } from '../movement/PaymentDateField';
 
 interface Props {
   open: boolean;
   onClose: () => void;
   accounts: Account[];
-  onConfirm: (accountId: string) => void;
+  // `paidOn` (AAAA-MM-DD) só vem quando outro dia foi informado.
+  onConfirm: (accountId: string, paidOn?: string) => void;
   isPaying: boolean;
   // Conta sugerida (a da tela / a pagadora do cartão).
   defaultAccountId?: string | null;
@@ -19,12 +22,14 @@ const INPUT = 'w-full border border-gray-300 dark:border-gray-600 rounded-lg px-
 
 export function PayInvoiceAccountModal({ open, onClose, accounts, onConfirm, isPaying, defaultAccountId }: Props) {
   const { t } = useTranslation('common');
-  const activeAccounts = sortByName(accounts.filter((a) => a.active));
+  const activeAccounts = sortByName(regularAccounts(accounts.filter((a) => a.active), defaultAccountId));
   const [accountId, setAccountId] = useState('');
+  const [paidOn, setPaidOn] = useState('');
 
   const [lastOpen, setLastOpen] = useState(false);
   if (open && !lastOpen) {
     setAccountId(activeAccounts.find((a) => a.id === defaultAccountId)?.id ?? activeAccounts[0]?.id ?? '');
+    setPaidOn('');
     setLastOpen(true);
   }
   if (!open && lastOpen) setLastOpen(false);
@@ -40,8 +45,12 @@ export function PayInvoiceAccountModal({ open, onClose, accounts, onConfirm, isP
           <Button variant="secondary" onClick={onClose}>{t('payInvoiceModal.cancel')}</Button>
           <Button
             loading={isPaying}
-            disabled={!accountId}
-            onClick={() => accountId && onConfirm(accountId)}
+            disabled={!accountId || (!!paidOn && isFutureDay(paidOn))}
+            onClick={() => {
+              if (!accountId) return;
+              if (paidOn) onConfirm(accountId, paidOn);
+              else onConfirm(accountId);
+            }}
           >
             {t('payInvoiceModal.confirm')}
           </Button>
@@ -72,6 +81,9 @@ export function PayInvoiceAccountModal({ open, onClose, accounts, onConfirm, isP
         </select>
       </div>
       )}
+      <div className="mt-3">
+        {open && <PaymentDateField action="paid" settled={false} value={paidOn} onChange={setPaidOn} />}
+      </div>
     </Modal>
   );
 }

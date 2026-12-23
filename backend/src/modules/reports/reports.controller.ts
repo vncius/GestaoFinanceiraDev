@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { ReportsService } from './reports.service';
 import { statementQuerySchema, statementXlsxQuerySchema } from './reports.schemas';
 import { buildStatementXlsx } from './reports.xlsx';
+import { resolveTimeZone, TIME_ZONE_HEADER } from '../../shared/utils/user-day.utils';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -14,13 +15,13 @@ export class ReportsController {
 
   async getStatement(req: Request, res: Response): Promise<void> {
     const query = statementQuerySchema.parse(req.query);
-    const data = await this.service.getStatement(req.tenantId, query);
+    const data = await this.service.getStatement(req.tenantId, query, resolveTimeZone(req.get(TIME_ZONE_HEADER)));
     res.json(data);
   }
 
   async getStatementXlsx(req: Request, res: Response): Promise<void> {
     const { lang, ...query } = statementXlsxQuerySchema.parse(req.query);
-    const report = await this.service.getStatement(req.tenantId, query);
+    const report = await this.service.getStatement(req.tenantId, query, resolveTimeZone(req.get(TIME_ZONE_HEADER)));
     const buffer = await buildStatementXlsx(report, lang);
     const scope = (report.scope.accountName && slug(report.scope.accountName)) || 'todas-as-contas';
     const filename = `extrato-${report.year}-${String(report.month).padStart(2, '0')}-${scope}.xlsx`;

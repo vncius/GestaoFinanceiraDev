@@ -166,7 +166,7 @@ describe('ReportsService.getStatement', () => {
     expect(report.incomes).toEqual([
       expect.objectContaining({
         kind: 'income', description: 'NF cliente', categoryName: 'Serviços', accountName: 'PJ',
-        invoiceRatePct: 6, amount: 500000, settled: true, fixed: false, date: day(12),
+        invoiceRatePct: 6, amount: 500000, settled: true, fixed: false, date: `${day(12).slice(0, 10)}T00:00:00.000Z`,
       }),
     ]);
     expect(report.expenses.map((e) => [e.description, e.kind, e.fixed, e.settled])).toEqual([
@@ -176,7 +176,7 @@ describe('ReportsService.getStatement', () => {
     ]);
     expect(report.invoices.map((i) => [i.cardName, i.paymentAccountName, i.total])).toEqual([['Cartão PJ', 'PJ', 20000]]);
     expect(report.accounts).toEqual([
-      { id: pj.id, name: 'PJ', initialBalance: flow.summary.initialBalance, balance: flow.summary.realizedBalance },
+      { id: pj.id, name: 'PJ', initialBalance: flow.summary.initialBalance, balance: flow.summary.realizedBalance, isReserve: false, heldInAccountName: null },
     ]);
   });
 
@@ -210,6 +210,27 @@ describe('ReportsService.getStatement', () => {
     expect(report.accounts.map((a) => a.name)).toEqual(['PJ', 'PF']);
     expect(report.accounts.reduce((s, a) => s + a.balance, 0)).toBe(report.summary.realizedBalance);
     expect(report.accounts.reduce((s, a) => s + a.initialBalance, 0)).toBe(report.summary.initialBalance);
+  });
+
+  it('mês atual com conta adiantada: relatório, Início e Movimentações mostram o saldo real', async () => {
+    const b = build();
+    const pj = b.account('PJ');
+    const pf = b.account('PF');
+    const now = new Date();
+    const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const ref = { month: now.getMonth() + 1, year: now.getFullYear() };
+    const nextIso = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-10T12:00:00.000Z`;
+    b.tx({ type: TransactionType.PAYMENT, amount: 30000, sourceAccountId: pf.id, status: TransactionStatus.PAID, expectedDate: nextIso });
+
+    for (const accountId of [undefined, pf.id, pj.id]) {
+      const report = await b.service.getStatement(TENANT_ID, { ...ref, accountId });
+      const dash = await b.dashboard.getDashboard(TENANT_ID, { ...ref, accountId, upcomingDays: 1, evolutionMonths: 1 });
+      expect(dash.monthSummary.realizedBalance).toBe(dash.accounts.totalBalance);
+      expect(report.summary).toEqual(dash.monthSummary);
+      expect(report.accounts.map((a) => [a.id, a.balance])).toEqual(dash.accounts.list.map((a) => [a.id, a.balance]));
+    }
+    const all = await b.service.getStatement(TENANT_ID, ref);
+    expect([all.summary.realizedBalance, all.summary.advanceExpenses]).toEqual([170000, 30000]);
   });
 
   it('com conta: as duas direções de transferência dela aparecem, inclusive a reserva automática', async () => {
@@ -269,5 +290,35 @@ describe('ReportsService.getStatement', () => {
     const report = await b.service.getStatement(TENANT_ID, { month: MONTH, year: YEAR, accountId: pj.id });
 
     expect(report.expenses.map((e) => [e.description, e.fixed])).toEqual([['Fixo', true]]);
+  });
+});
+
+describe('ReportsService — dia do pagamento no fuso do usuário', () => {
+  // 22h de 10/03 no Brasil já é dia 11 em UTC.
+  const AT_22H = `${YEAR}-03-11T01:00:00.000Z`;
+
+  async function lines(timeZone?: string) {
+    const b = build();
+    const main = b.account('Principal');
+    const other = b.account('Antiga', false);
+    b.tx({ type: TransactionType.PAYMENT, amount: 100, sourceAccountId: main.id, description: 'Clique', status: TransactionStatus.PAID, actualDate: AT_22H });
+    b.tx({ type: TransactionType.PAYMENT, amount: 100, sourceAccountId: main.id, description: 'Informada', status: TransactionStatus.PAID, actualDate: `${YEAR}-03-04T12:00:00.000Z` });
+    b.tx({ type: TransactionType.TRANSFER, amount: 100, sourceAccountId: main.id, transferGroupId: 'g', status: TransactionStatus.PAID, actualDate: AT_22H });
+    b.tx({ type: TransactionType.TRANSFER, amount: 100, targetAccountId: other.id, transferGroupId: 'g', status: TransactionStatus.RECEIVED, actualDate: AT_22H });
+    const report = await b.service.getStatement(TENANT_ID, { month: MONTH, year: YEAR }, timeZone);
+    return {
+      expenses: report.expenses.map((e) => [e.description, e.date.slice(0, 10)]),
+      transfer: report.transfers[0].date.slice(0, 10),
+    };
+  }
+
+  it('pagamento marcado à noite sai no dia do usuário', async () => {
+    expect(await lines('America/Sao_Paulo')).toEqual({
+      expenses: [['Informada', `${YEAR}-03-04`], ['Clique', `${YEAR}-03-10`]],
+      transfer: `${YEAR}-03-10`,
+    });
+    // Sem o cabeçalho, o padrão não depende do fuso da máquina.
+    expect((await lines()).transfer).toBe(`${YEAR}-03-10`);
+    expect((await lines('Asia/Tokyo')).transfer).toBe(`${YEAR}-03-11`);
   });
 });

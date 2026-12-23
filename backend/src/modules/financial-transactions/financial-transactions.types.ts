@@ -60,6 +60,10 @@ export interface FinancialTransaction {
   recurringGroupId: string | null;
   // false quando o usuário encerrou a série ("esta e as futuras"); só relevante para FIXED
   recurringActive: boolean;
+  // Só em transferência fixa mensal: mês da série que o par representa
+  // ("AAAA-MM", não muda se a data for movida) e o dia combinado (1–31).
+  recurringMonth?: string | null;
+  recurringDay?: number | null;
   // Parcelamento em conta (lote, carro, casa): posição e tamanho da série. As
   // parcelas nascem todas na criação, como FIXED já encerrada (recurringActive
   // false), então herdam edição/exclusão com escopo sem gerar meses extras.

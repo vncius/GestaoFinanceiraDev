@@ -12,11 +12,18 @@ import {
   TransactionType,
 } from '../financial-transactions/financial-transactions.types';
 import { AccountsRepository } from '../accounts/accounts.repository';
+import { Account } from '../accounts/accounts.types';
 import { CreditCardsRepository, CreditCardInvoicesRepository } from '../credit-cards/credit-cards.repository';
 import { CreditCardInvoice, InvoiceStatus } from '../credit-cards/credit-cards.types';
 import { TransfersService } from '../transfers/transfers.service';
-import { CashFlowDataset, CashFlowResponse, InvoiceTaxDetail, TransferFlowItem } from './cash-flow.types';
-import { sumSummaries, ZERO_SUMMARY } from './cash-flow-summary.utils';
+import { AdjustmentFlowItem, CashFlowDataset, CashFlowResponse, InvoiceTaxDetail, TransferFlowItem } from './cash-flow.types';
+import { reserveInConsolidated, sumSummaries, ZERO_SUMMARY } from './cash-flow-summary.utils';
+import { isReserve } from '../accounts/reserve.utils';
+import { isBalanceUpdate, signedAmount } from '../accounts/reserve-history.utils';
+import { assertAccountsOpen, closedAccountError, findClosedAccount, isClosed, keepsHistory } from '../accounts/closed-account.utils';
+import { groupFixedSeries } from './fixed-series.utils';
+import { formatRecurringMonth, occurrenceId } from '../transfers/transfer-series.utils';
+import { paymentDate, todayKey } from '../../shared/utils/user-day.utils';
 import {
   CashFlowQuery,
   CreateTransactionInput,
@@ -59,6 +66,10 @@ const INVOICE_TAX_CATEGORY = 'Impostos';
 const INVOICE_FREE_FIELDS = new Set(['description', 'categoryId', 'notes']);
 // Únicos campos editáveis na despesa de imposto (decisão 5).
 const INVOICE_TAX_EXPENSE_EDITABLE_FIELDS = new Set(['expectedDate', 'sourceAccountId', 'notes']);
+
+// Únicos campos editáveis num lançamento de conta encerrada: nenhum deles mexe
+// no saldo nem gera imposto ou série nova.
+const CLOSED_ACCOUNT_EDITABLE_FIELDS = new Set(['description', 'categoryId', 'expectedDate', 'notes']);
 
 // Campos do patch que mudariam o lançamento fora do conjunto permitido;
 // comparar valores (e não só presença) aceita a tela que reenvia o formulário inteiro.
@@ -138,8 +149,9 @@ export class CashFlowService {
     tenantId: string,
     query: CashFlowQuery,
     dataset?: CashFlowDataset,
+    timeZone?: string,
   ): Promise<CashFlowResponse> {
-    const data = dataset ?? (await this.loadDataset(tenantId, query.month, query.year));
+    const data = dataset ?? (await this.loadDataset(tenantId, query.month, query.year, timeZone));
     return this.buildCashFlow(data, query);
   }
 
@@ -158,23 +170,35 @@ export class CashFlowService {
   }
 
   // Movimentações em "Todas as contas" (U17 do plano de UX): une o fluxo de
-  // cada conta ativa. Transferência entre duas contas ativas aparece nas duas
-  // listas (uma perna em cada) e se anula no resumo — some da lista
-  // consolidada; transferência com conta inativa/externa permanece.
+  // cada conta ativa ou encerrada (que segue completa nos meses em que teve
+  // movimento). Transferência entre duas dessas contas comuns aparece nas
+  // duas listas (uma perna em cada) e se anula no resumo — some da lista
+  // consolidada; transferência com conta desativada/externa permanece.
+  //
+  // Reservas: saldo e previsto são só o dinheiro livre (contas comuns). Guardar
+  // e retirar aparecem uma vez, pela perna da conta comum; gasto ou entrada
+  // direto na reserva entra na lista e no resumo sem mexer no livre
+  // (reserveInConsolidated). Atualização de saldo só aparece na própria reserva.
   async getConsolidatedCashFlow(
     tenantId: string,
     month: number,
     year: number,
     dataset?: CashFlowDataset,
+    timeZone?: string,
   ): Promise<CashFlowResponse> {
-    const data = dataset ?? (await this.loadDataset(tenantId, month, year));
-    const activeIds = data.accounts.filter((a) => a.active).map((a) => a.id);
-    const active = new Set(activeIds);
-    const flows = activeIds.map((accountId) => this.buildCashFlow(data, { month, year, accountId }));
+    const data = dataset ?? (await this.loadDataset(tenantId, month, year, timeZone));
+    const ownAccounts = data.accounts.filter(keepsHistory);
+    const own = new Set(ownAccounts.map((a) => a.id));
+    const parts = ownAccounts.map((a) => ({
+      reserve: isReserve(a),
+      flow: this.buildCashFlow(data, { month, year, accountId: a.id }),
+    }));
+    const flows = parts.map((p) => p.flow);
 
-    const transfers = flows
-      .flatMap((f) => f.transfers)
-      .filter((t) => !active.has(t.counterpartAccountId));
+    const transfers = parts
+      .filter((p) => !p.reserve)
+      .flatMap((p) => p.flow.transfers)
+      .filter((t) => t.isReserveMove || !own.has(t.counterpartAccountId));
 
     return {
       month,
@@ -184,14 +208,18 @@ export class CashFlowService {
       extraExpenses: flows.flatMap((f) => f.extraExpenses),
       transfers,
       creditCards: flows.flatMap((f) => f.creditCards),
-      summary: flows.reduce((acc, f) => sumSummaries(acc, f.summary), ZERO_SUMMARY),
+      adjustments: [],
+      summary: parts.reduce(
+        (acc, p) => sumSummaries(acc, p.reserve ? reserveInConsolidated(p.flow.summary) : p.flow.summary),
+        ZERO_SUMMARY,
+      ),
     };
   }
 
   // Materializa a recorrência fixa da referência e devolve o retrato dos dados
   // já com ela aplicada. Público para o dashboard tirar um retrato único e
   // reaproveitá-lo tanto nos próprios cálculos quanto nos resumos por conta.
-  async loadDataset(tenantId: string, month: number, year: number): Promise<CashFlowDataset> {
+  async loadDataset(tenantId: string, month: number, year: number, timeZone?: string): Promise<CashFlowDataset> {
     await this.ensureFixedTransactions(tenantId, month, year);
 
     const [transactions, accounts, invoices, cards] = await Promise.all([
@@ -201,7 +229,7 @@ export class CashFlowService {
       this.creditCardsRepo?.findAll(tenantId) ?? Promise.resolve([]),
     ]);
 
-    return { transactions, accounts, invoices, cards };
+    return { transactions, accounts, invoices, cards, today: todayKey(timeZone) };
   }
 
   // Puramente em memória sobre o retrato recebido: os filtros por mês e por
@@ -226,10 +254,10 @@ export class CashFlowService {
     // Para mês de referência igual/anterior ao atual, o intervalo colapsa
     // para o próprio mês, preservando o comportamento anterior.
     const selectedKey = monthKey(month, year);
-    const now = new Date();
-    const currentMonth = now.getMonth() + 1;
-    const currentYear = now.getFullYear();
-    const isFutureSelection = selectedKey > monthKey(currentMonth, currentYear);
+    const { month: currentMonth, year: currentYear } = monthYearOf(data.today);
+    const currentKey = monthKey(currentMonth, currentYear);
+    const isFutureSelection = selectedKey > currentKey;
+    const isCurrentSelection = selectedKey === currentKey;
     const rangeStartMonth = isFutureSelection ? currentMonth : month;
     const rangeStartYear = isFutureSelection ? currentYear : year;
     const rangeStartKey = monthKey(rangeStartMonth, rangeStartYear);
@@ -311,6 +339,7 @@ export class CashFlowService {
     // transferGroupId, já que ela pertence a outra conta e não está nas
     // demais listas desta resposta.
     const accountNameById = new Map(allAccounts.map((a) => [a.id, a.name]));
+    const isReserveMove = this.reserveMoveCheck(allTransactions, allAccounts, account);
     const transferLegs = allTransactions.filter(
       (t) =>
         t.type === TransactionType.TRANSFER &&
@@ -339,12 +368,14 @@ export class CashFlowService {
         notes: leg.notes,
         counterpartAccountId,
         counterpartAccountName: accountNameById.get(counterpartAccountId) ?? '—',
+        isReserveMove: isReserveMove(leg),
         isAutoReserve: leg.originType === OriginType.AUTO_RESERVE,
+        recurrence: leg.recurrence,
       };
     });
 
     // Somas de transferência para os totais do resumo (realizado/previsto) —
-    // mantêm o invariante initialBalance_mêsSeguinte == realizedBalance_mêsAtual,
+    // mantêm o invariante initialBalance_mêsSeguinte == monthClosingBalance_mês,
     // já que calcAccountBalance já soma transferências junto com os demais
     // tipos. Não viram campos novos em CashFlowSummary (D5 já não tem seção
     // de reserva paralela) — só entram nas somas de entrada/saída existentes.
@@ -389,6 +420,15 @@ export class CashFlowService {
       )
       .reduce((s, t) => s + t.amount, 0);
 
+    const signed = (t: FinancialTransaction) => (t.targetAccountId === accountId ? t.amount : -t.amount);
+    const reserveMoves = allTransactions.filter((t) => isReserveMove(t) && !this.isExcludedFromFlow(t));
+    const reserveTransfers = reserveMoves
+      .filter((t) => this.isConfirmed(t) && inSelectedMonth(dateKey(t.expectedDate)))
+      .reduce((s, t) => s + signed(t), 0);
+    const expectedReserveTransfers = reserveMoves
+      .filter((t) => !this.isConfirmed(t) && inProjectionRange(dateKey(t.expectedDate)))
+      .reduce((s, t) => s + signed(t), 0);
+
     const monthStart = new Date(year, month - 1, 1);
     const initialBalance = calcAccountBalance(account, allTransactions, monthStart);
 
@@ -409,14 +449,38 @@ export class CashFlowService {
       .filter((inv) => inv.status === InvoiceStatus.PAID)
       .reduce((s, inv) => s + inv.totalAmount, 0);
 
-    const realizedBalance =
+    // Atualizações de saldo. Nunca são futuras, mas o fuso do usuário pode estar um
+    // dia à frente do servidor na virada: no mês atual, a do seguinte conta aqui.
+    const adjustments: AdjustmentFlowItem[] = allTransactions
+      .filter((t) => {
+        if (!isBalanceUpdate(t) || !this.isConfirmed(t)) return false;
+        if (t.sourceAccountId !== accountId && t.targetAccountId !== accountId) return false;
+        const key = dateKey(t.expectedDate);
+        return inSelectedMonth(key) || (isCurrentSelection && key > currentKey);
+      })
+      .map((t) => ({ id: t.id, accountId, amount: signedAmount(t, accountId), date: t.expectedDate, reason: t.notes }));
+    const adjustmentsTotal = adjustments.reduce((s, a) => s + a.amount, 0);
+
+    // Fechamento do mês pela data prevista: é dele que parte o saldo inicial do
+    // mês seguinte (initialBalance_mêsSeguinte == monthClosingBalance_mês).
+    const monthClosingBalance =
       initialBalance +
       receivedIncome +
       transferInflowRealized -
       paidPayments -
       paidExtraExpenses -
       paidCreditCards -
-      transferOutflowRealized;
+      transferOutflowRealized +
+      adjustmentsTotal;
+
+    // O que já foi pago/recebido mas pertence a meses depois do atual. Só no
+    // mês atual: o dinheiro já se moveu, então o saldo de hoje é o saldo real
+    // da conta, e estas parcelas explicam a diferença para o fechamento.
+    const advance = isCurrentSelection
+      ? this.sumAdvance(allTransactions, allInvoices, accountId, currentKey, isReserveMove)
+      : { income: 0, expenses: 0, transferInflow: 0, transferOutflow: 0, reserveTransfers: 0 };
+    const accountBalance = calcAccountBalance(account, allTransactions);
+    const realizedBalance = isCurrentSelection ? accountBalance : monthClosingBalance;
 
     // pendente — só o mês selecionado, nunca acumulado: responde "quanto
     // ainda falta receber/pagar neste mês". Transferências ficam de fora
@@ -428,6 +492,10 @@ export class CashFlowService {
     ];
     // Fatura sem nenhum lançamento (total 0) não é algo a pagar.
     const pendingInvoices = monthInvoices.filter((inv) => inv.status !== InvoiceStatus.PAID && inv.totalAmount > 0);
+    // Falta guardar: aportes pendentes do mês. Retirada pendente não abate.
+    const pendingSavings = transferLegs.filter(
+      (t) => t.sourceAccountId === accountId && t.status === TransactionStatus.PENDING && isReserveMove(t),
+    );
     const pendingIncome = pendingEntries.reduce((s, t) => s + t.amount, 0);
     const pendingExpenses =
       pendingOutflows.reduce((s, t) => s + t.amount, 0) +
@@ -435,15 +503,22 @@ export class CashFlowService {
 
     // previsto — mês atual até o mês selecionado (colapsa para o próprio
     // mês quando a referência não é futura). Os filtros de intervalo só pegam
-    // itens ainda pendentes, então a base da projeção é o saldo já realizado
-    // até o fim do mês selecionado (= realizedBalance, pelo invariante
-    // initialBalance_mêsSeguinte == realizedBalance_mêsAtual). Partir do saldo
-    // do início do mês deixava de fora o que já foi recebido/pago no mês.
-    const projectedInitialBalance = realizedBalance;
+    // itens ainda pendentes, então, do mês atual em diante, a base da projeção
+    // é o saldo real da conta: cada item pago/recebido adiantado entra uma vez
+    // só, seja qual for o mês dele. Mês passado parte do próprio fechamento.
+    const projectedInitialBalance = isFutureSelection ? accountBalance : realizedBalance;
     const expectedIncome = rangeEntries.reduce((s, t) => s + t.amount, 0);
     const expectedPayments = rangePayments.reduce((s, t) => s + t.amount, 0);
     const expectedExtraExpenses = rangeExtraExpenses.reduce((s, t) => s + t.amount, 0);
     const creditCardInvoicesTotal = rangeInvoices.reduce((s, inv) => s + inv.totalAmount, 0);
+
+    // Dia em que cada fatura foi paga de fato: fica na transação de pagamento
+    // (invoice.paymentDate recebe o vencimento). Estornadas não contam.
+    const invoicePaidAt = new Map(
+      allTransactions
+        .filter((t) => t.type === TransactionType.CREDIT_CARD_PAYMENT && t.status === TransactionStatus.PAID)
+        .map((t) => [t.originId, t.actualDate]),
+    );
 
     const taxInfo = this.invoiceTaxInfo(allTransactions, [...entries, ...payments]);
     return {
@@ -460,7 +535,10 @@ export class CashFlowService {
       ),
       extraExpenses,
       transfers,
-      creditCards: monthInvoices,
+      creditCards: monthInvoices.map((inv) =>
+        inv.status === InvoiceStatus.PAID ? { ...inv, actualDate: invoicePaidAt.get(inv.id) ?? null } : inv,
+      ),
+      adjustments,
       summary: {
         initialBalance,
         projectedInitialBalance,
@@ -476,10 +554,24 @@ export class CashFlowService {
         pendingIncomeCount: pendingEntries.length,
         pendingExpenses,
         pendingExpensesCount: pendingOutflows.length + pendingInvoices.length,
+        pendingSavings: pendingSavings.reduce((s, t) => s + t.amount, 0),
+        pendingSavingsCount: pendingSavings.length,
         transferInflow: transferInflowRealized,
         expectedTransferInflow: transferInflowExpected,
         transferOutflow: transferOutflowRealized,
         expectedTransferOutflow: transferOutflowExpected,
+        advanceIncome: advance.income,
+        advanceExpenses: advance.expenses,
+        advanceTransferInflow: advance.transferInflow,
+        advanceTransferOutflow: advance.transferOutflow,
+        reserveTransfers,
+        expectedReserveTransfers,
+        advanceReserveTransfers: advance.reserveTransfers,
+        adjustments: adjustmentsTotal,
+        reserveIncome: 0,
+        expectedReserveIncome: 0,
+        reserveExpenses: 0,
+        expectedReserveExpenses: 0,
         projectedBalance:
           projectedInitialBalance +
           expectedIncome +
@@ -493,10 +585,72 @@ export class CashFlowService {
     };
   }
 
+  // Diz se uma perna desta conta é de uma transferência com uma reserva. Na
+  // própria reserva é sempre falso: lá, guardar e retirar são o movimento normal.
+  private reserveMoveCheck(
+    transactions: FinancialTransaction[],
+    accounts: Account[],
+    account: Account,
+  ): (t: FinancialTransaction) => boolean {
+    const reserveIds = new Set(accounts.filter(isReserve).map((a) => a.id));
+    if (reserveIds.size === 0 || isReserve(account)) return () => false;
+    const groups = new Set(
+      transactions
+        .filter(
+          (t) =>
+            t.type === TransactionType.TRANSFER &&
+            t.transferGroupId &&
+            reserveIds.has((t.targetAccountId ?? t.sourceAccountId) as string),
+        )
+        .map((t) => t.transferGroupId),
+    );
+    return (t) =>
+      t.type === TransactionType.TRANSFER &&
+      groups.has(t.transferGroupId) &&
+      (t.sourceAccountId === account.id || t.targetAccountId === account.id);
+  }
+
+  private isConfirmed(t: FinancialTransaction): boolean {
+    return t.status === TransactionStatus.RECEIVED || t.status === TransactionStatus.PAID;
+  }
+
+  // Lançamentos confirmados da conta que pertencem a meses depois de
+  // `currentKey`. Mesmo critério de calcAccountBalance (status e conta), para a
+  // soma fechar. Pagamento de fatura vale pelo mês da fatura, que é o mês em
+  // que ela aparece na lista.
+  private sumAdvance(
+    transactions: FinancialTransaction[],
+    invoices: CreditCardInvoice[],
+    accountId: string,
+    currentKey: number,
+    isReserveMove: (t: FinancialTransaction) => boolean,
+  ) {
+    const invoiceKey = new Map(invoices.map((inv) => [inv.id, monthKey(inv.month, inv.year)]));
+    const keyOf = (t: FinancialTransaction): number => {
+      const { month, year } = monthYearOf(t.expectedDate);
+      const ownKey = monthKey(month, year);
+      return t.type === TransactionType.CREDIT_CARD_PAYMENT && t.originId
+        ? invoiceKey.get(t.originId) ?? ownKey
+        : ownKey;
+    };
+
+    const total = { income: 0, expenses: 0, transferInflow: 0, transferOutflow: 0, reserveTransfers: 0 };
+    for (const t of transactions) {
+      if (!this.isConfirmed(t) || isBalanceUpdate(t)) continue;
+      if (keyOf(t) <= currentKey) continue;
+      const isTransfer = t.type === TransactionType.TRANSFER;
+      if (t.targetAccountId === accountId) total[isTransfer ? 'transferInflow' : 'income'] += t.amount;
+      if (t.sourceAccountId === accountId) total[isTransfer ? 'transferOutflow' : 'expenses'] += t.amount;
+      if (isReserveMove(t)) total.reserveTransfers += t.targetAccountId === accountId ? t.amount : -t.amount;
+    }
+    return total;
+  }
+
   // ─── Income ──────────────────────────────────────────────────────────────────
 
   async createIncome(tenantId: string, accountId: string, input: CreateIncomeInput): Promise<FinancialTransaction> {
     const targetAccountId = input.targetAccountId ?? accountId;
+    await assertAccountsOpen(this.accountsRepo, tenantId, [targetAccountId]);
     const invoice = this.invoiceFields(input.taxRateBps ?? null, input.issueDate ?? null);
     if (invoice.taxRateBps != null && input.installmentsCount) {
       throw new AppError(
@@ -561,6 +715,7 @@ export class CashFlowService {
     referenceMonth?: number,
     referenceYear?: number,
   ): Promise<void> {
+    await this.transfersService?.assertOriginOpen(tenantId, id);
     await runInTransaction(async () => {
       await this.deleteTransactionChecked(id, TransactionType.INCOME, tenantId, scope, referenceMonth, referenceYear);
       // A reserva automática só existe enquanto existir a entrada que a gerou:
@@ -572,15 +727,16 @@ export class CashFlowService {
   // A baixa da entrada e a reserva automática que ela dispara são uma coisa
   // só: sem a transação, uma falha ao gravar a transferência deixaria a
   // entrada recebida e a reserva por fazer.
-  async receiveIncome(id: string, tenantId: string, input: ReceiveActionInput): Promise<FinancialTransaction> {
+  async receiveIncome(id: string, tenantId: string, input: ReceiveActionInput, timeZone?: string): Promise<FinancialTransaction> {
     return runInTransaction(async () => {
-      const tx = await this.settleTransactionChecked(id, TransactionType.INCOME, tenantId, input?.actualDate, input?.amountReceived);
+      const tx = await this.settleTransactionChecked(id, TransactionType.INCOME, tenantId, input?.actualDate, input?.amountReceived, timeZone);
       await this.applyAutoReserve(tenantId, tx);
       return tx;
     });
   }
 
   async revertIncome(id: string, tenantId: string): Promise<FinancialTransaction> {
+    await this.transfersService?.assertOriginOpen(tenantId, id);
     return runInTransaction(async () => {
       const tx = await this.revertTransactionChecked(id, TransactionType.INCOME, tenantId);
       await this.transfersService?.cascadeRevertForOrigin(tenantId, id);
@@ -652,8 +808,8 @@ export class CashFlowService {
     return this.deleteTransactionChecked(id, TransactionType.PAYMENT, tenantId, scope, referenceMonth, referenceYear);
   }
 
-  async payPayment(id: string, tenantId: string, input: PayActionInput): Promise<FinancialTransaction> {
-    return this.settleTransactionChecked(id, TransactionType.PAYMENT, tenantId, input?.actualDate, input?.amountPaid);
+  async payPayment(id: string, tenantId: string, input: PayActionInput, timeZone?: string): Promise<FinancialTransaction> {
+    return this.settleTransactionChecked(id, TransactionType.PAYMENT, tenantId, input?.actualDate, input?.amountPaid, timeZone);
   }
 
   async revertPayment(id: string, tenantId: string): Promise<FinancialTransaction> {
@@ -695,12 +851,35 @@ export class CashFlowService {
     id: string,
     tenantId: string,
     input: PayActionInput,
+    timeZone?: string,
   ): Promise<FinancialTransaction> {
-    return this.settleTransactionChecked(id, TransactionType.EXTRA_EXPENSE, tenantId, input?.actualDate, input?.amountPaid);
+    return this.settleTransactionChecked(id, TransactionType.EXTRA_EXPENSE, tenantId, input?.actualDate, input?.amountPaid, timeZone);
   }
 
   async revertExtraExpense(id: string, tenantId: string): Promise<FinancialTransaction> {
     return this.revertTransactionChecked(id, TransactionType.EXTRA_EXPENSE, tenantId);
+  }
+
+  // ─── Data do pagamento ────────────────────────────────────────────────────────
+
+  // Corrige o dia de algo já pago ou recebido. Só `actualDate` muda: o mês do
+  // lançamento, os saldos e a série fixa continuam como estão.
+  async setPaymentDate(
+    id: string,
+    type: TransactionType,
+    tenantId: string,
+    actualDate: string,
+    timeZone?: string,
+  ): Promise<FinancialTransaction> {
+    const tx = await this.getTransactionChecked(id, type, tenantId);
+    if (tx.status !== this.settledStatus(type)) {
+      throw new AppError('Só dá para corrigir a data do que já foi pago ou recebido.', 400, 'transaction.notSettledCannotDate');
+    }
+    return this.transactionsRepo.update(
+      id,
+      { actualDate: paymentDate(actualDate, timeZone), updatedAt: nowISO() },
+      tenantId,
+    );
   }
 
   // ─── Shared helpers ──────────────────────────────────────────────────────────
@@ -712,6 +891,7 @@ export class CashFlowService {
     input: CreateTransactionInput,
   ): Promise<FinancialTransaction> {
     const sourceAccountId = input.sourceAccountId ?? accountId;
+    await assertAccountsOpen(this.accountsRepo, tenantId, [sourceAccountId]);
 
     const now = nowISO();
     const id = generateId();
@@ -795,6 +975,16 @@ export class CashFlowService {
           'invoiceTax.expenseLocked',
         );
       }
+    }
+    const closed = await findClosedAccount(this.accountsRepo, tenantId, [tx.sourceAccountId, tx.targetAccountId]);
+    if (closed) {
+      if (changedFieldsOutside(tx, input, CLOSED_ACCOUNT_EDITABLE_FIELDS).length > 0) throw closedAccountError(closed);
+      // A tela reenvia o formulário inteiro: "este e os próximos" não pode levar a
+      // conta encerrada às ocorrências que já são de outra.
+      const { sourceAccountId: _source, targetAccountId: _target, ...rest } = input;
+      input = rest;
+    } else {
+      await assertAccountsOpen(this.accountsRepo, tenantId, [input.sourceAccountId, input.targetAccountId]);
     }
     await this.assertInvoiceEditable(tenantId, tx, input);
 
@@ -908,6 +1098,7 @@ export class CashFlowService {
       );
     }
 
+    await assertAccountsOpen(this.accountsRepo, tenantId, [tx.sourceAccountId, tx.targetAccountId]);
     if (tx.status === this.settledStatus(type)) {
       throw new AppError(
         type === TransactionType.INCOME
@@ -982,31 +1173,19 @@ export class CashFlowService {
 
   // Agnóstico ao TransactionType — materializa recorrência fixa de PAYMENT,
   // EXTRA_EXPENSE e INCOME igualmente, já que todos compartilham recurringGroupId/recurringActive.
+  // Transferência fixa são dois registros por mês: quem gera o par é o TransfersService.
   private async ensureFixedTransactions(tenantId: string, targetMonth: number, targetYear: number): Promise<void> {
     const all = await this.transactionsRepo.findAll(tenantId);
-    const fixed = all.filter((t) => t.recurrence === RecurrenceType.FIXED);
-    if (fixed.length === 0) return;
+    await this.transfersService?.ensureMonthlyTransfers(tenantId, targetMonth, targetYear, all);
 
-    const groups = new Map<string, FinancialTransaction[]>();
-    for (const t of fixed) {
-      const gid = t.recurringGroupId ?? t.id;
-      const arr = groups.get(gid) ?? [];
-      arr.push(t);
-      groups.set(gid, arr);
-    }
+    const series = groupFixedSeries(all);
+    if (series.length === 0) return;
 
     const targetKey = monthKey(targetMonth, targetYear);
     const now = nowISO();
     const created: FinancialTransaction[] = [];
 
-    for (const group of groups.values()) {
-      let latest = group[0];
-      let anchor = group[0];
-      for (const t of group) {
-        if (t.expectedDate > latest.expectedDate) latest = t;
-        if (t.expectedDate < anchor.expectedDate) anchor = t;
-      }
-
+    for (const { latest, anchor } of series) {
       if (!latest.recurringActive) continue;
 
       const latestMY = monthYearOf(latest.expectedDate);
@@ -1027,19 +1206,23 @@ export class CashFlowService {
         const newDate = new Date(next.year, next.month - 1, next.day).toISOString();
         const groupId = latest.recurringGroupId ?? latest.id;
 
-        const occurrence = await this.transactionsRepo.create({
-          ...latest,
-          id: generateId(),
-          expectedDate: newDate,
-          actualDate: null,
-          status: TransactionStatus.PENDING,
-          recurringGroupId: groupId,
-          recurringActive: true,
-          ...(latest.issueDate ? { issueDate: shiftedIssueDate(latest, newDate, anchorIssueDay) } : {}),
-          createdAt: now,
-          updatedAt: now,
-        });
-        created.push(occurrence);
+        try {
+          created.push(await this.transactionsRepo.create({
+            ...latest,
+            id: occurrenceId(groupId, formatRecurringMonth(next.month, next.year), 'entry'),
+            expectedDate: newDate,
+            actualDate: null,
+            status: TransactionStatus.PENDING,
+            recurringGroupId: groupId,
+            recurringActive: true,
+            ...(latest.issueDate ? { issueDate: shiftedIssueDate(latest, newDate, anchorIssueDay) } : {}),
+            createdAt: now,
+            updatedAt: now,
+          }));
+        } catch (err) {
+          // Outro pedido gerou este mês ao mesmo tempo: o lançamento dele já serve.
+          if ((err as { code?: number } | null)?.code !== 11000) throw err;
+        }
       }
     }
 
@@ -1058,6 +1241,7 @@ export class CashFlowService {
     tenantId: string,
     actualDate?: string,
     settledAmount?: number,
+    timeZone?: string,
   ): Promise<FinancialTransaction> {
     const tx = await this.getTransactionChecked(id, type, tenantId);
     const isIncome = type === TransactionType.INCOME;
@@ -1076,19 +1260,21 @@ export class CashFlowService {
         'transaction.canceledCannotSettle',
       );
     }
+    await assertAccountsOpen(this.accountsRepo, tenantId, [tx.sourceAccountId, tx.targetAccountId]);
 
     const now = nowISO();
-    const effectiveDate = actualDate ?? tx.expectedDate;
+    // Sem data informada vale o instante do clique.
+    const paidAt = actualDate ? paymentDate(actualDate, timeZone) : now;
     const amount = settledAmount ?? tx.amount;
     // Receber uma NF por outro valor muda o imposto; a data, não.
     if (amount !== tx.amount) await this.assertInvoiceTaxNotPaid(tenantId, [this.invoiceKeyOfNf(tx)]);
 
-    // A baixa move expectedDate, nunca issueDate: o mês do imposto não muda.
+    // A baixa nunca move expectedDate: o mês do item, a série fixa e o mês do
+    // imposto não mudam com o dia em que foi pago.
     return runInTransaction(async () => {
       const updated = await this.transactionsRepo.update(id, {
         status: this.settledStatus(type),
-        expectedDate: effectiveDate,
-        actualDate: now,
+        actualDate: paidAt,
         amount,
         updatedAt: now,
       }, tenantId);
@@ -1113,6 +1299,7 @@ export class CashFlowService {
         'transaction.notSettledCannotRevert',
       );
     }
+    await assertAccountsOpen(this.accountsRepo, tenantId, [tx.sourceAccountId, tx.targetAccountId]);
 
     return runInTransaction(async () => {
       const updated = await this.transactionsRepo.update(id, {
@@ -1247,7 +1434,15 @@ export class CashFlowService {
       const status = total > 0 ? TransactionStatus.PENDING : TransactionStatus.CANCELED;
       const amount = total > 0 ? total : expense.amount;
       if (expense.status !== status || expense.amount !== amount) {
-        await this.transactionsRepo.update(expense.id, { status, amount, updatedAt: now }, tenantId);
+        // Imposto cancelado que volta depois de a conta escolhida para pagá-lo ter
+        // sido encerrada: sai da própria conta da NF.
+        const payer = expense.sourceAccountId ? await this.accountsRepo.findById(expense.sourceAccountId, tenantId) : null;
+        const lostPayer = status === TransactionStatus.PENDING && !!payer && isClosed(payer);
+        await this.transactionsRepo.update(
+          expense.id,
+          { status, amount, ...(lostPayer ? { sourceAccountId: parsed.accountId } : {}), updatedAt: now },
+          tenantId,
+        );
       }
       return;
     }

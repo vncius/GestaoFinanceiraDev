@@ -26,15 +26,29 @@ Valores monetários são sempre inteiros em centavos, tanto no corpo das requisi
 
 Contas (ex.: Conta Principal, Reserva de Emergência). `GET /` retorna só contas ativas.
 
+Encerrar conta: `closedAt` (instante do encerramento) com `active = false`. Conta inativa sem `closedAt` foi desativada antes de existir o encerramento e continua fora dos consolidados. Qualquer lançamento, transferência ou pagamento novo numa conta encerrada, e reverter, excluir ou mudar valor/conta de um item dela, responde `409 account.closed` (`params.account`). Regras em [`domain-logic.md`](domain-logic.md#5-encerrar-conta).
+
+Reserva: `isReserve` marca a conta como dinheiro separado e `heldInAccountId` diz em qual conta comum ativa ele está (`null` = fora das contas do app). Sem os campos, a conta é comum. Erros: `account.reserveHolderInvalid`, `account.reserveNeedsAccount` e `account.holdsReservesCannotMark`.
+
 Reserva automática (refactor de contas PF/PJ, entrega E8 — ver [`docs/refactor-contas-pf-pj.md`](refactor-contas-pf-pj.md)): `autoReserveEnabled`/`autoReservePercentage`/`autoReserveTargetAccountId` ficam na conta de **origem** (não mais na conta marcada como reserva). Ao receber uma entrada nessa conta, uma transferência automática de `autoReservePercentage`% do valor é gerada para `autoReserveTargetAccountId` — ver [Transfers](#transfers). `POST /accounts` aceita a regra sem validar (fica inerte até ter destino); `PUT /accounts/:id`, ao ativar ou já ter a regra ativa, exige `autoReserveTargetAccountId` diferente do próprio id e apontando para uma conta existente e ativa (`400 account.autoReserveTargetRequired`/`account.autoReserveSameAccount`, `404 account.autoReserveTargetNotFound`).
 
 | Método | Rota          | Body / Query                                                                 |
 |--------|---------------|-------------------------------------------------------------------------------|
 | GET    | `/accounts`     | —                                                                              |
 | GET    | `/accounts/:id` | —                                                                              |
-| POST   | `/accounts`     | `{ name, accountTypeId?, initialBalance?, initialBalanceDate?, autoReserveEnabled?, autoReservePercentage?, autoReserveTargetAccountId? }` |
+| POST   | `/accounts`     | `{ name, accountTypeId?, initialBalance?, initialBalanceDate?, autoReserveEnabled?, autoReservePercentage?, autoReserveTargetAccountId?, isReserve?, heldInAccountId? }` |
 | PUT    | `/accounts/:id` | mesmos campos, todos opcionais                                                |
-| DELETE | `/accounts/:id` | — (soft delete: `active = false`)                                            |
+| GET    | `/accounts/inactive` | — encerradas e desativadas, com `lastMovementMonth` (`"AAAA-MM"` ou `null`) |
+| GET    | `/accounts/:id/closing` | — `{ accountId, blockers: [{ kind, count, amount?, month?, year?, accountId?, items? }] }`; lista vazia = pode encerrar |
+| POST   | `/accounts/:id/close` | — confere tudo de novo; `409 account.closeBlocked` se ainda houver impedimento |
+| POST   | `/accounts/:id/reopen` | — vale para encerrada e desativada; `409 account.alreadyOpen` se já estiver aberta |
+| GET    | `/accounts/:id/balance-updates` | — histórico de uma reserva: `{ accountId, currentBalance, updates: [{ id, date, previousBalance, balance, difference, reason }], months: [{ month, year, contributions, adjustments, direct, updatesCount, balance }] }`, do mais recente para o mais antigo. Vale também para encerrada |
+| GET    | `/accounts/:id/balance-updates/preview` | `?date=AAAA-MM-DD&updateId=` — `{ previousBalance, laterMovements }`: saldo na data e o que já foi feito depois. `updateId` = a atualização em correção |
+| POST   | `/accounts/:id/balance-updates` | `{ balance, date, reason? }` — `balance` ≥ 0 em centavos; a diferença é calculada no servidor. `400 account.balanceUpdateInFuture`, `account.balanceUpdateInvalidDate` ou `account.balanceUpdateNotReserve`; `409 account.closed` |
+| PUT    | `/accounts/:id/balance-updates/:updateId` | mesmo corpo do POST; `404 account.balanceUpdateNotFound` |
+| DELETE | `/accounts/:id/balance-updates/:updateId` | — cancela a atualização; aceita também conta que deixou de ser reserva |
+
+Atualizações de saldo são lançamentos `ADJUSTMENT` (ver [lógica de domínio](domain-logic.md), seção 6). As datas são validadas no fuso do cabeçalho `X-Time-Zone`.
 
 ## Categories
 
@@ -59,9 +73,13 @@ Configurações globais (singleton — sempre um único registro).
 
 ## Cash Flow
 
-Fluxo de caixa **por conta** (entradas, pagamentos, gastos extraordinários, transferências e faturas de cartão do mês daquela conta) + CRUD de entradas, pagamentos e gastos extraordinários. Desde a E5, não existe mais fluxo "consolidado" — toda consulta é de uma conta específica; o `initialBalance`/`projectedBalance` do resumo são o saldo daquela conta.
+O mês atual e o "hoje" de `GET /cash-flow`, `GET /dashboard`, `GET /reports/statement` e das datas de transferência são os do cabeçalho `X-Time-Zone` (IANA; padrão `America/Sao_Paulo`).
 
-Desde a E7, `GET /cash-flow` também retorna `transfers` — a(s) perna(s) de transferência (ver [Transfers](#transfers)) que tocam a conta selecionada naquele mês, já com a contraparte resolvida (`counterpartAccountId`/`counterpartAccountName`, já que a outra perna pertence a outra conta e não aparece em nenhuma outra lista da resposta). Os totais de `summary` (`receivedIncome`/`paidPayments`/`expectedIncome`/`expectedPayments`/`realizedBalance`/`projectedBalance`) já incluem as transferências efetivadas/pendentes da conta — não há campos novos dedicados a transferência no resumo.
+Fluxo de caixa **por conta** (entradas, pagamentos, gastos extraordinários, transferências e faturas de cartão do mês daquela conta) + CRUD de entradas, pagamentos e gastos extraordinários. Com `accountId`, o resumo é daquela conta; sem ele, de "Todas as contas" (ativas e encerradas), com saldo e previsto só das contas comuns.
+
+Desde a E7, `GET /cash-flow` também retorna `transfers` — a(s) perna(s) de transferência (ver [Transfers](#transfers)) que tocam a conta selecionada naquele mês, já com a contraparte resolvida (`counterpartAccountId`/`counterpartAccountName`, já que a outra perna pertence a outra conta e não aparece em nenhuma outra lista da resposta). Os totais de `summary` (`receivedIncome`/`paidPayments`/`expectedIncome`/`expectedPayments`/`realizedBalance`/`projectedBalance`) já incluem as transferências efetivadas/pendentes da conta e as detalham em `transferInflow`/`transferOutflow` (e nos `expected*`). Os demais campos do resumo (adiantados, reservas, falta guardar) estão em [`domain-logic.md`](domain-logic.md), seção 3.
+
+`GET /cash-flow` também traz `adjustments` (`{ id, accountId, amount, date, reason }`, `amount` com sinal): as atualizações de saldo da conta no mês, vazio em "Todas as contas". `summary.adjustments` é a soma delas; em "Todas as contas", só as de contas que não são mais reserva.
 
 `/cash-flow/income` é o CRUD de entrada (`FinancialTransaction` tipo `INCOME`) e a única fonte de `entries` no `GET /cash-flow`. O módulo `/receivables` foi removido (refactor de contas PF/PJ, entrega E3 — ver [`docs/refactor-contas-pf-pj.md`](refactor-contas-pf-pj.md)); dados antigos foram migrados para `income` pelo script `migrate-receivables-to-income` (removido do código após a migração — disponível no commit `9acc18c`).
 
@@ -72,32 +90,43 @@ Desde a E7, `GET /cash-flow` também retorna `transfers` — a(s) perna(s) de tr
 | POST   | `/cash-flow/income`                   | `?accountId=` (obrigatório — default de `targetAccountId` quando o corpo não informa) — corpo: `{ description, categoryId, amount, expectedDate, targetAccountId?, recurrence?, installmentsCount?, notes? }` — com `installmentsCount` (2–480) cria todas as parcelas de valor `amount` e devolve a primeira |
 | PUT    | `/cash-flow/income/:id`               | campos opcionais |
 | DELETE | `/cash-flow/income/:id`               | `?scope=&month=&year=` (mesma regra de recorrência fixa acima) |
-| POST   | `/cash-flow/income/:id/receive`       | `{ actualDate?, amountReceived? }` (opcional) — marca como `RECEIVED` |
+| POST   | `/cash-flow/income/:id/receive`       | `{ actualDate?, amountReceived? }` (opcional) — marca como `RECEIVED`; ver [Dia do pagamento](#dia-do-pagamento) |
+| PUT    | `/cash-flow/income/:id/payment-date`  | `{ actualDate }` — corrige o dia de uma entrada já recebida |
 | POST   | `/cash-flow/income/:id/revert`        | — volta para `PENDING` |
 | POST   | `/cash-flow/payments`                 | `?accountId=` (obrigatório — default de `sourceAccountId`) — corpo: `{ description, categoryId, amount, expectedDate, sourceAccountId?, recurrence?, installmentsCount?, notes? }` — com `installmentsCount` (2–480) cria todas as parcelas de valor `amount` e devolve a primeira |
 | PUT    | `/cash-flow/payments/:id`             | campos opcionais |
 | DELETE | `/cash-flow/payments/:id`             | `?scope=&month=&year=` (mesma regra de recorrência fixa acima) |
 | POST   | `/cash-flow/payments/:id/pay`         | `{ actualDate?, amountPaid? }` (opcional) |
 | POST   | `/cash-flow/payments/:id/revert`      | — |
+| PUT    | `/cash-flow/payments/:id/payment-date` | `{ actualDate }` — corrige o dia de um pagamento já pago |
 | POST   | `/cash-flow/extra-expenses`           | `?accountId=` (obrigatório) — mesmo shape de `payments` |
 | PUT    | `/cash-flow/extra-expenses/:id`       | idem |
 | DELETE | `/cash-flow/extra-expenses/:id`       | idem |
 | POST   | `/cash-flow/extra-expenses/:id/pay`   | idem |
 | POST   | `/cash-flow/extra-expenses/:id/revert`| idem |
+| PUT    | `/cash-flow/extra-expenses/:id/payment-date` | idem |
+
+### Dia do pagamento
+
+`actualDate` é o dia em que o dinheiro se moveu; `expectedDate` (vencimento, que define o mês do item) nunca muda por causa dele. Sem `actualDate` no corpo, grava o instante atual. Informado, é o dia no formato `AAAA-MM-DD` (grava meio-dia UTC) e não pode ser futuro no fuso do cabeçalho `X-Time-Zone` (IANA; padrão `America/Sao_Paulo`) — `400 transaction.invalidPaymentDate`/`transaction.paymentDateInFuture`. As rotas `payment-date` respondem `400 transaction.notSettledCannotDate` se o item não estiver efetivado.
 
 Fatura de cartão: cartões continuam globais ao tenant (`GET /credit-cards` lista todos, de qualquer conta), mas a saída de uma fatura só aparece no fluxo da conta que a paga — `invoice.paymentAccountId ?? card.defaultPaymentAccountId`.
 
 ## Transfers
 
-Transferência entre contas do mesmo tenant (refactor de contas PF/PJ, entrega E7 — ver [`docs/refactor-contas-pf-pj.md`](refactor-contas-pf-pj.md)). Sempre gera **duas** `FinancialTransaction` tipo `TRANSFER` ligadas por `transferGroupId` — uma saída (`sourceAccountId`, status `PAID`) na conta de origem e uma entrada (`targetAccountId`, status `RECEIVED`) na conta de destino, ambas já efetivadas na data informada (uma transferência entre contas próprias representa um movimento que já aconteceu, não uma obrigação futura). O identificador usado nas rotas de edição/exclusão/reversão é o `transferGroupId` do par, não o `id` de uma perna individual.
+Transferência entre contas do mesmo tenant (refactor de contas PF/PJ, entrega E7 — ver [`docs/refactor-contas-pf-pj.md`](refactor-contas-pf-pj.md)). Sempre gera **duas** `FinancialTransaction` tipo `TRANSFER` ligadas por `transferGroupId` — uma saída (`sourceAccountId`, status `PAID`) na conta de origem e uma entrada (`targetAccountId`, status `RECEIVED`) na conta de destino, ambas já efetivadas na data informada (uma transferência entre contas próprias representa um movimento que já aconteceu, não uma obrigação futura; a transferência fixa mensal, abaixo, é a exceção). O identificador usado nas rotas de edição/exclusão/reversão é o `transferGroupId` do par, não o `id` de uma perna individual.
 
 **Reserva automática (entrega E8)**: transferências também podem ser geradas automaticamente pelo `CashFlowService` — `originType: AUTO_RESERVE` em vez de `TRANSFER` — quando `POST /cash-flow/income/:id/receive` confirma uma entrada numa conta com regra ativa (ver [Accounts](#accounts)). O par nasce com `originId` apontando para a entrada que o originou; reverter essa entrada (`POST /cash-flow/income/:id/revert`) reverte o par em cascata, e recebê-la de novo reconfirma o mesmo par (sem duplicar) com o valor recalculado. Endpoints deste módulo funcionam sobre esses pares como qualquer outro, mas normalmente não precisam ser chamados diretamente para eles — o ciclo de vida é o da entrada de origem. `GET /cash-flow` marca essas pernas com `isAutoReserve: true`.
 
+**Transferência fixa mensal**: com `recurrence: "FIXED"` o par nasce sempre pendente e se repete todo mês. Cada mês tem um `transferGroupId` próprio e o mesmo `recurringGroupId`, e é gerado quando `GET /cash-flow` ou `GET /dashboard` chega nele (ver [`docs/domain-logic.md`](domain-logic.md)). Editar e excluir exigem `?scope=CURRENT|CURRENT_AND_FUTURE` (`400 transaction.updateScopeRequired`/`transaction.deleteScopeRequired` sem ele); o escopo vale para as duas pernas e não altera meses já efetivados.
+
 | Método | Rota                          | Body / Query |
 |--------|-------------------------------|--------------|
-| POST   | `/transfers`                    | `{ sourceAccountId, targetAccountId, amount, date, description, notes? }` — `400 transfer.sameAccount` se as contas forem iguais; `404 transfer.sourceAccountNotFound`/`transfer.targetAccountNotFound` se alguma conta não existir ou estiver inativa |
-| PUT    | `/transfers/:transferGroupId`   | campos opcionais (mesmo shape do POST) — aplicados às duas pernas |
-| DELETE | `/transfers/:transferGroupId`   | `400 transfer.settledCannotDelete` se as pernas ainda estiverem efetivadas — reverta primeiro |
+| POST   | `/transfers`                    | `{ sourceAccountId, targetAccountId, amount, date, description, notes?, recurrence? }` — `400 transfer.sameAccount` se as contas forem iguais; `404 transfer.sourceAccountNotFound`/`transfer.targetAccountNotFound` se alguma conta não existir ou estiver inativa |
+| PUT    | `/transfers/:transferGroupId`   | `?scope=` (obrigatório na fixa) — campos opcionais (mesmo shape do POST, sem `recurrence`) — aplicados às duas pernas |
+| DELETE | `/transfers/:transferGroupId`   | `?scope=` (obrigatório na fixa) — `400 transfer.settledCannotDelete` se as pernas ainda estiverem efetivadas — reverta primeiro |
+| POST   | `/transfers/:transferGroupId/settle` | `{ actualDate? }` — efetiva as duas pernas |
+| PUT    | `/transfers/:transferGroupId/payment-date` | `{ actualDate }` — corrige o dia nas duas pernas |
 | POST   | `/transfers/:transferGroupId/revert` | volta as duas pernas para `PENDING` (`actualDate: null`) — `400 transfer.notSettledCannotRevert` se já não estiverem efetivadas |
 
 ## Credit Cards
@@ -114,7 +143,8 @@ Cartões, lançamentos (à vista/parcelado/fixo), fatura por mês. Ver [`docs/do
 | POST   | `/credit-cards/:id/entries`                       | `{ description, expenseCategoryId, totalAmount, purchaseDate, entryType: 'CASH'\|'INSTALLMENT'\|'FIXED', installmentsCount? (≥2, obrigatório se INSTALLMENT), notes? }` |
 | PUT    | `/credit-cards/:id/entries/:entryId`              | campos opcionais — mudar `totalAmount`/`purchaseDate`/`entryType`/`installmentsCount` recria as parcelas |
 | DELETE | `/credit-cards/:id/entries/:entryId`              | `?scope=CURRENT\|CURRENT_AND_FUTURE&month=&year=` obrigatórios se a entry for `FIXED` |
-| POST   | `/credit-cards/:id/invoices/:invoiceId/pay`       | `{ paymentAccountId?, paymentDate? }` (opcional) |
+| POST   | `/credit-cards/:id/invoices/:invoiceId/pay`       | `{ paymentAccountId?, actualDate? }` (opcional) — ver [Dia do pagamento](#dia-do-pagamento) |
+| PUT    | `/credit-cards/:id/invoices/:invoiceId/payment-date` | `{ actualDate }` — corrige o dia de uma fatura paga |
 | POST   | `/credit-cards/:id/invoices/:invoiceId/revert`    | — reverte fatura paga |
 
 ## Dashboard
@@ -123,7 +153,7 @@ Agregações para a tela inicial (saldos, resumo do mês, alertas, vencimentos p
 
 | Método | Rota         | Query |
 |--------|--------------|-------|
-| GET    | `/dashboard`   | `?month=&year=&upcomingDays=` (default 15) `&evolutionMonths=` (default 6) `&accountId=` — todos opcionais, exceto `accountId` quando `settings.dashboardScope === 'ACCOUNT'` (`400 dashboard.accountRequired` se faltar). Em `CONSOLIDATED` (default), `monthSummary`/`upcomingDues`/`alerts`/`monthlyEvolution`/`categoryBreakdown` somam todas as contas ativas; em `ACCOUNT`, são só da conta informada. `accounts.list`/`totalBalance` sempre listam todas as contas, nos dois modos. |
+| GET    | `/dashboard`   | `?month=&year=&upcomingDays=` (default 15) `&evolutionMonths=` (default 6) `&accountId=` — todos opcionais, exceto `accountId` quando `settings.dashboardScope === 'ACCOUNT'` (`400 dashboard.accountRequired` se faltar). Em `CONSOLIDATED` (default), `monthSummary`/`upcomingDues`/`alerts`/`monthlyEvolution`/`categoryBreakdown` somam todas as contas ativas e encerradas; em `ACCOUNT`, são só da conta informada. `accounts` traz `list` (com `isReserve`, `heldInAccountId` e `reserved`, o que está guardado naquela conta), `freeBalance`, `reservedBalance` e `totalBalance` (soma dos dois): sem `accountId`, de todas as contas ativas; com ele, da conta e das reservas guardadas nela. `upcomingDues` inclui transferências pendentes (`SAVING` = guardar, `TRANSFER` = entre contas comuns). |
 
 ## Reports
 
@@ -131,8 +161,8 @@ Relatório do extrato do mês (ver [`docs/plano-relatorio-extrato.md`](plano-rel
 
 | Método | Rota                 | Query |
 |--------|----------------------|-------|
-| GET    | `/reports/statement` | `?month=&year=` (obrigatórios) `&accountId=` (opcional; sem ele = todas as contas ativas). Retorna `{ month, year, scope: { accountId, accountName }, generatedAt, summary, accounts, categories: { income, expenses }, evolution, incomes, expenses, invoices, transfers }`. `summary` é o mesmo do `GET /cash-flow` no mesmo escopo; `categories` e `evolution` (12 meses, só realizado) vêm do Dashboard; `accounts` traz saldo inicial e final (realizado) do mês por conta; `invoices` lista as faturas da referência com as compras (sem o crédito do pagamento nem parcelas canceladas; estorno com valor negativo e `refund: true`). No consolidado, transferências entre contas ativas não aparecem. Auditado como `statement_exported` (`format: 'json'`, mês, ano e escopo). |
-| GET    | `/reports/statement/xlsx` | Mesma query de `/reports/statement` + `&lang=pt\|en\|es` (padrão `pt`; rótulos das abas e colunas). Retorna o `.xlsx` como anexo (`extrato-AAAA-MM-todas-as-contas.xlsx` ou `extrato-AAAA-MM-<conta-slug>.xlsx`) com as abas Resumo, Entradas, Saídas, Cartões, Transferências, Categorias e Evolução. Auditado como `statement_exported` (`format: 'xlsx'`). |
+| GET    | `/reports/statement` | `?month=&year=` (obrigatórios) `&accountId=` (opcional; sem ele = todas as contas ativas e encerradas). Retorna `{ month, year, scope: { accountId, accountName }, generatedAt, summary, accounts, categories: { income, expenses }, evolution, incomes, expenses, invoices, transfers, adjustments }`. `adjustments` lista as atualizações de saldo de todas as contas do escopo, com o motivo. `summary` é o mesmo do `GET /cash-flow` no mesmo escopo; `categories` e `evolution` (12 meses, só realizado) vêm do Dashboard; `accounts` traz saldo inicial e final (realizado) do mês por conta (a encerrada só nos meses em que teve movimento ou saldo); `invoices` lista as faturas da referência com as compras (sem o crédito do pagamento nem parcelas canceladas; estorno com valor negativo e `refund: true`). No consolidado, transferências entre contas ativas ou encerradas não aparecem. Auditado como `statement_exported` (`format: 'json'`, mês, ano e escopo). |
+| GET    | `/reports/statement/xlsx` | Mesma query de `/reports/statement` + `&lang=pt\|en\|es` (padrão `pt`; rótulos das abas e colunas). Retorna o `.xlsx` como anexo (`extrato-AAAA-MM-todas-as-contas.xlsx` ou `extrato-AAAA-MM-<conta-slug>.xlsx`) com as abas Resumo, Entradas, Saídas, Cartões, Transferências, Categorias e Evolução, mais Saldo atualizado quando houver. Auditado como `statement_exported` (`format: 'xlsx'`). |
 
 ## Backup
 

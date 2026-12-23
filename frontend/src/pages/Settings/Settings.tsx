@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Pencil, Trash2, Plus, AlertTriangle, UserX } from 'lucide-react';
+import { Archive, Pencil, Trash2, Plus, AlertTriangle, UserX } from 'lucide-react';
 import { BackupService } from '../../services/backup.service';
 import { AccountsService, CreateAccountPayload } from '../../services/accounts.service';
 import { AccountTypesService, CreateAccountTypePayload } from '../../services/account-types.service';
@@ -11,7 +11,7 @@ import {
   CreditCardsService,
   CreateCreditCardPayload,
 } from '../../services/credit-cards.service';
-import { Account, AccountTypeItem, Category, CreditCard } from '../../types';
+import { Account, AccountTypeItem, Category, ClosingBlocker, CreditCard, InactiveAccount } from '../../types';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { IconActionButton } from '../../components/ui/IconActionButton';
@@ -26,6 +26,12 @@ import { LegalLinks } from '../../components/legal/LegalLinks';
 import { getMissingFields, missingFieldsMessage } from '../../utils/validation';
 import { invalidateDerivedData } from '../../utils/query-invalidation';
 import { sortByName } from '../../utils/sort';
+import { isClosedAccount, isReserveAccount, regularAccounts } from '../../utils/accounts';
+import { useAccount } from '../../contexts/AccountContext';
+import { useMonth } from '../../contexts/MonthContext';
+import { CloseAccountModal } from './components/CloseAccountModal';
+import { InactiveAccountsList } from './components/InactiveAccountsList';
+import { AccountOptions } from '../../components/ui/AccountOptions';
 import { CardSettingsModal } from '../../components/credit-card/CardSettingsModal';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { AI_ONBOARDING_ENABLED } from '../../config/features';
@@ -310,6 +316,8 @@ interface AccountFormState {
   invoiceTaxEnabled: boolean;
   invoiceTaxRate: string; // em %, ex.: "6" ou "6.5"
   invoiceTaxDueDay: string;
+  isReserve: boolean;
+  heldInAccountId: string; // '' = fora das contas do app
 }
 
 function AccountModal({
@@ -319,7 +327,7 @@ function AccountModal({
   accounts,
   accountTypes,
   onSave,
-  onDelete,
+  onCloseAccount,
   isSaving,
 }: {
   open: boolean;
@@ -328,13 +336,17 @@ function AccountModal({
   accounts: Account[];
   accountTypes: AccountTypeItem[];
   onSave: (data: CreateAccountPayload) => void;
-  onDelete?: () => void;
+  onCloseAccount?: () => void;
   isSaving: boolean;
 }) {
   const { t } = useTranslation('settings');
   const activeTypes = sortByName(accountTypes.filter((at) => at.active));
   // Não pode apontar reserva automática para a própria conta (E8).
-  const targetOptions = sortByName(accounts.filter((a) => a.active && a.id !== item?.id));
+  const targetOptions = accounts.filter((a) => a.active && a.id !== item?.id);
+  // Onde uma reserva pode ficar guardada: conta comum ativa, menos ela mesma.
+  const holderOptions = sortByName(regularAccounts(targetOptions));
+  // Sem outra conta comum, marcar esta deixaria o usuário sem dinheiro livre.
+  const canBeReserve = holderOptions.length > 0 || item?.isReserve === true;
 
   const init = (): AccountFormState => ({
     name: item?.name ?? '',
@@ -346,6 +358,8 @@ function AccountModal({
     invoiceTaxEnabled: item?.invoiceTaxEnabled ?? false,
     invoiceTaxRate: item?.invoiceTaxDefaultRateBps != null ? String(item.invoiceTaxDefaultRateBps / 100) : '',
     invoiceTaxDueDay: String(item?.invoiceTaxDueDay ?? 20),
+    isReserve: item?.isReserve ?? false,
+    heldInAccountId: item?.heldInAccountId ?? '',
   });
 
   const [form, setForm] = useState<AccountFormState>(init);
@@ -401,6 +415,8 @@ function AccountModal({
       invoiceTaxEnabled: form.invoiceTaxEnabled,
       invoiceTaxDefaultRateBps: Number.isFinite(rate) ? Math.min(10000, Math.max(0, Math.round(rate * 100))) : null,
       ...(form.invoiceTaxEnabled ? { invoiceTaxDueDay: dueDay } : {}),
+      isReserve: form.isReserve,
+      heldInAccountId: form.isReserve ? form.heldInAccountId || null : null,
     });
   }
 
@@ -411,15 +427,13 @@ function AccountModal({
       title={item ? t('accounts.modal.editTitle') : t('accounts.modal.newTitle')}
       footer={
         <>
-          {item && onDelete && (
+          {item && onCloseAccount && (
             <button
               type="button"
-              title={t('actions.deactivate')}
-              aria-label={t('actions.deactivate')}
-              onClick={() => { onClose(); onDelete(); }}
-              className="md:hidden mr-auto p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg"
+              onClick={() => { onClose(); onCloseAccount(); }}
+              className="mr-auto inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 dark:text-gray-300 hover:underline"
             >
-              <Trash2 size={16} />
+              <Archive size={14} aria-hidden /> {t('accounts.closing.action')}
             </button>
           )}
           <Button variant="secondary" onClick={onClose}>{t('actions.cancel')}</Button>
@@ -478,6 +492,31 @@ function AccountModal({
             onChange={set('initialBalance')}
           />
         </Field>
+        {canBeReserve && (
+          <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.isReserve}
+              onChange={(e) => setForm((f) => ({ ...f, isReserve: e.target.checked }))}
+              className="rounded"
+            />
+            {t('accounts.modal.reserveLabel')}
+            <HelpTip text={t('accounts.modal.reserveTooltip')} />
+          </label>
+        )}
+        {form.isReserve && (
+          <Field label={t('accounts.modal.heldInLabel')}>
+            <select
+              className={INPUT}
+              value={form.heldInAccountId}
+              onChange={set('heldInAccountId')}
+              aria-label={t('accounts.modal.heldInLabel')}
+            >
+              <option value="">{t('accounts.modal.heldInOutside')}</option>
+              {holderOptions.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          </Field>
+        )}
         {(targetOptions.length > 0 || form.autoReserveEnabled) && (
         <>
         <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
@@ -510,9 +549,7 @@ function AccountModal({
                 onChange={set('autoReserveTargetAccountId')}
               >
                 <option value="">{t('accounts.modal.autoReserveTargetPlaceholder')}</option>
-                {targetOptions.map((a) => (
-                  <option key={a.id} value={a.id}>{a.name}</option>
-                ))}
+                <AccountOptions accounts={targetOptions} />
               </select>
             </Field>
           </>
@@ -567,11 +604,20 @@ function AccountsTab() {
   const { t } = useTranslation('settings');
   const qc = useQueryClient();
   const [modal, setModal] = useState<{ item?: Account } | null>(null);
+  const [closeTarget, setCloseTarget] = useState<Account | null>(null);
   const { confirm } = useDialog();
+  const { showSuccess } = useToast();
+  const navigate = useNavigate();
+  const { setAccountId, setViewAll } = useAccount();
+  const { setMonthYear } = useMonth();
 
   const { data: accounts = [], isLoading } = useQuery({
     queryKey: ['accounts'],
     queryFn: AccountsService.findAll,
+  });
+  const { data: inactive = [] } = useQuery({
+    queryKey: ['accounts', 'inactive'],
+    queryFn: AccountsService.findInactive,
   });
   const { data: accountTypes = [] } = useQuery({
     queryKey: ['accountTypes'],
@@ -579,6 +625,10 @@ function AccountsTab() {
     staleTime: 30_000,
   });
   const accountTypeMap = new Map(accountTypes.map((at) => [at.id, at.name]));
+  const accountNames = new Map(accounts.map((a) => [a.id, a.name]));
+  // Contas comuns primeiro; as reservas vêm depois, com título próprio.
+  const orderedAccounts = [...regularAccounts(accounts), ...accounts.filter(isReserveAccount)];
+  const firstReserveId = accounts.find(isReserveAccount)?.id;
   // Reserva automática só faz sentido com 2+ contas (U16).
   const showReserveColumn = accounts.filter((a) => a.active).length > 1 || accounts.some((a) => a.autoReserveEnabled);
 
@@ -598,21 +648,71 @@ function AccountsTab() {
       AccountsService.update(id, data),
     onSuccess: () => { invalidate(); setModal(null); },
   });
-  const deleteMut = useMutation({
-    mutationFn: AccountsService.remove,
-    onSuccess: invalidate,
+  const closeMut = useMutation({
+    mutationFn: AccountsService.close,
+    onSuccess: (a) => {
+      setCloseTarget(null);
+      invalidate();
+      showSuccess(t('accounts.closing.done', { name: a.name }));
+    },
+    // Recusado pelo servidor: algo mudou desde a conferência. Mostra a lista nova.
+    onError: () => qc.invalidateQueries({ queryKey: ['accountClosing'] }),
   });
+  const reopenMut = useMutation({
+    mutationFn: AccountsService.reopen,
+    onSuccess: (a) => {
+      invalidate();
+      showSuccess(t('accounts.inactive.reopened', { name: a.name }));
+    },
+  });
+
+  // Leva para onde se resolve cada impedimento.
+  function resolveBlocker(account: Account, blocker: ClosingBlocker) {
+    const named = accounts.find((a) => a.id === blocker.items?.[0]?.id);
+    switch (blocker.kind) {
+      case 'PAYS_CARDS':
+        setCloseTarget(null);
+        return navigate('/settings?tab=cards');
+      case 'HOLDS_RESERVES':
+      case 'AUTO_RESERVE':
+        setCloseTarget(null);
+        return setModal({ item: named ?? account });
+      case 'LAST_ACCOUNT':
+        setCloseTarget(null);
+        return setModal({});
+      default: {
+        const target = accounts.find((a) => a.id === blocker.accountId) ?? account;
+        if (blocker.month && blocker.year) setMonthYear(blocker.month, blocker.year);
+        if (isReserveAccount(target)) return navigate(`/cash-flow?reserve=${encodeURIComponent(target.id)}`);
+        setAccountId(target.id);
+        setViewAll(false);
+        return navigate('/cash-flow');
+      }
+    }
+  }
+
+  function openMovements(a: InactiveAccount) {
+    if (a.lastMovementMonth) {
+      const [year, month] = a.lastMovementMonth.split('-').map(Number);
+      setMonthYear(month, year);
+    }
+    navigate(`/cash-flow?closed=${encodeURIComponent(a.id)}`);
+  }
+
+  async function reopen(a: InactiveAccount) {
+    if (await confirm(t('accounts.inactive.reopenConfirm', { name: a.name }))) reopenMut.mutate(a.id);
+  }
+
+  const inactiveListProps = {
+    reopeningId: reopenMut.isPending ? reopenMut.variables : null,
+    onOpen: openMovements,
+    onReopen: reopen,
+  };
 
   function save(payload: CreateAccountPayload) {
     if (modal?.item) updateMut.mutate({ id: modal.item.id, data: payload });
     else createMut.mutate(payload);
   }
-
-  async function handleDeactivate(a: Account) {
-    if (await confirm(t('accounts.deactivateConfirm'))) deleteMut.mutate(a.id);
-  }
-
-  const pendingDeactivateId = deleteMut.isPending ? (deleteMut.variables as string) : null;
 
   if (isLoading) return <PageLoading />;
 
@@ -641,13 +741,29 @@ function AccountsTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
-                {accounts.map((a) => (
+                {orderedAccounts.map((a) => (
+                  <Fragment key={a.id}>
+                  {a.id === firstReserveId && (
+                    <tr>
+                      <td colSpan={showReserveColumn ? 6 : 5} className="px-3 sm:px-5 pt-4 pb-2 text-xs font-medium text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                        {t('accounts.reservesHeading')}
+                      </td>
+                    </tr>
+                  )}
                   <tr
-                    key={a.id}
                     className={`hover:bg-gray-50/50 dark:hover:bg-gray-700/50 group cursor-pointer ${!a.active ? 'opacity-50' : ''}`}
                     onClick={() => setModal({ item: a })}
                   >
-                    <td className="px-3 sm:px-5 py-3 font-medium text-gray-800 dark:text-gray-100 max-w-[120px] sm:max-w-none truncate">{a.name}</td>
+                    <td className="px-3 sm:px-5 py-3 font-medium text-gray-800 dark:text-gray-100 max-w-[120px] sm:max-w-none truncate">
+                      {a.name}
+                      {isReserveAccount(a) && (
+                        <span className="block text-xs font-normal text-gray-400 dark:text-gray-500 truncate">
+                          {a.heldInAccountId && accountNames.has(a.heldInAccountId)
+                            ? t('reserves.heldIn', { ns: 'common', account: accountNames.get(a.heldInAccountId) })
+                            : t('reserves.outside', { ns: 'common' })}
+                        </span>
+                      )}
+                    </td>
                     <td className="hidden sm:table-cell px-3 py-3 text-gray-500 dark:text-gray-400 text-xs">
                       {a.accountTypeId ? accountTypeMap.get(a.accountTypeId) ?? '—' : '—'}
                     </td>
@@ -679,30 +795,42 @@ function AccountsTab() {
                         <IconActionButton
                           title={t('actions.edit')}
                           onClick={() => setModal({ item: a })}
-                          disabled={pendingDeactivateId === a.id}
                           className="text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
                         >
                           <Pencil size={14} />
                         </IconActionButton>
                         {a.active && (
                           <IconActionButton
-                            title={t('actions.deactivate')}
-                            onClick={() => handleDeactivate(a)}
-                            loading={pendingDeactivateId === a.id}
-                            className="text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30"
+                            title={t('accounts.closing.action')}
+                            onClick={() => setCloseTarget(a)}
+                            className="text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
                           >
-                            <Trash2 size={14} />
+                            <Archive size={14} />
                           </IconActionButton>
                         )}
                       </div>
                     </td>
                   </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
         )}
       </div>
+
+      <InactiveAccountsList
+        title={t('accounts.inactive.closedTitle')}
+        hint={t('accounts.inactive.closedHint')}
+        accounts={inactive.filter(isClosedAccount)}
+        {...inactiveListProps}
+      />
+      <InactiveAccountsList
+        title={t('accounts.inactive.deactivatedTitle')}
+        hint={t('accounts.inactive.deactivatedHint')}
+        accounts={inactive.filter((a) => !isClosedAccount(a))}
+        {...inactiveListProps}
+      />
 
       <details className="group bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
         <summary className="cursor-pointer select-none list-none flex items-center gap-2 px-5 py-3.5 text-sm font-semibold text-gray-700 dark:text-gray-200">
@@ -722,8 +850,15 @@ function AccountsTab() {
         accounts={accounts}
         accountTypes={accountTypes}
         onSave={save}
-        onDelete={modal?.item?.active ? () => handleDeactivate(modal.item!) : undefined}
+        onCloseAccount={modal?.item?.active ? () => setCloseTarget(modal.item!) : undefined}
         isSaving={createMut.isPending || updateMut.isPending}
+      />
+      <CloseAccountModal
+        account={closeTarget}
+        closing={closeMut.isPending}
+        onClose={() => setCloseTarget(null)}
+        onConfirm={(a) => closeMut.mutate(a.id)}
+        onResolve={resolveBlocker}
       />
     </div>
   );

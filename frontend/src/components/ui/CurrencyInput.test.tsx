@@ -3,11 +3,11 @@ import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { CurrencyInput, digitsToCents } from './CurrencyInput';
 
-function Harness({ initial = '' }: { initial?: string }) {
+function Harness({ initial = '', allowZero }: { initial?: string; allowZero?: boolean }) {
   const [value, setValue] = useState(initial);
   return (
     <>
-      <CurrencyInput value={value} onChange={setValue} />
+      <CurrencyInput value={value} onChange={setValue} allowZero={allowZero} />
       <output data-testid="value">{value}</output>
     </>
   );
@@ -34,6 +34,22 @@ describe('CurrencyInput', () => {
     fireEvent.change(input, { target: { value: 'R$ 15,007' } });
     expect(input.value).toBe('R$ 150,07');
     expect(screen.getByTestId('value').textContent).toBe('150.07');
+  });
+
+  it('com allowZero, zero digitado é diferente de vazio, e dá para apagar', () => {
+    render(<Harness allowZero />);
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    const change = (value: string) => fireEvent.change(input, { target: { value } });
+    const state = () => [input.value, screen.getByTestId('value').textContent];
+    expect(state()).toEqual(['', '']);
+    change('0');
+    expect(state()).toEqual(['R$ 0,00', '0']);
+    change('R$ 0,005');
+    expect(state()).toEqual(['R$ 0,05', '0.05']);
+    change('R$ 0,0');
+    expect(state()).toEqual(['R$ 0,00', '0']);
+    change('R$ 0,0');
+    expect(state()).toEqual(['', '']);
   });
 
   it('apagar o último caractere remove o último dígito', () => {

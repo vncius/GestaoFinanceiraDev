@@ -4,9 +4,10 @@
   "title": "Statement report",
   "balances": {
     "sectionTitle": "Balance by account",
-    "total": "Grand Total",
     "initial": "Opening balance",
-    "final": "Closing balance"
+    "final": "Closing balance",
+    "free": "Free",
+    "reserved": "Reserved"
   },
   "summary": {
     "sectionTitle": "Summary for {{monthYear}}",
@@ -17,17 +18,26 @@
     "creditCardInvoices": "Credit card invoices",
     "betweenAccounts": "Between your accounts (net)",
     "totalExpenses": "Total expenses",
+    "advanceIncome": "Received early from other months",
+    "advanceExpenses": "Paid early for other months",
+    "advanceBetweenAccounts": "Moved early between your accounts",
     "finalBalance": "Final balance",
     "expected": "Expected",
     "realized": "Actual",
     "income": "Income",
     "pendingIncome": "Income to receive this month ({{count}})",
-    "pendingExpenses": "Expenses to pay this month ({{count}})"
+    "pendingExpenses": "Expenses to pay this month ({{count}})",
+    "reserveTransfers": "Saved to (−) or taken from (+) reserves",
+    "reserveExpenses": "Paid straight from reserves",
+    "reserveIncome": "Received straight into reserves",
+    "advanceReserveTransfers": "Moved early with reserves",
+    "adjustments": "Balance updates (adjustments)",
+    "freeInitial": "Free at start",
+    "freeFinal": "Free at end"
   },
   "category": {
     "incomeByCategory": "Income by Category",
-    "expensesByCategory": "Expenses by Category",
-    "empty": "No entries in this period."
+    "expensesByCategory": "Expenses by Category"
   },
   "evolution": {
     "sectionTitle": "Recent Months Trend",
@@ -70,7 +80,8 @@
     "incomes": "Income",
     "expenses": "Expenses",
     "cards": "Credit cards",
-    "transfers": "Transfers"
+    "transfers": "Transfers",
+    "adjustments": "Balance updates"
   },
   "cards": {
     "due": "due",
@@ -88,6 +99,12 @@
   "transfers": {
     "from": "From",
     "to": "To",
-    "autoReserve": "auto reserve"
+    "autoReserve": "auto reserve",
+    "save": "Save: {{name}}",
+    "withdraw": "Withdraw: {{name}}"
+  },
+  "adjustments": {
+    "reason": "Reason",
+    "total": "Total of the updates"
   }
 }

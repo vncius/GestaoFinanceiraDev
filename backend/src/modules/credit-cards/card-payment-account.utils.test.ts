@@ -13,11 +13,25 @@ describe('card-payment-account.utils', () => {
     expect(fallbackPaymentAccountId([{ id: 'x', name: 'X', active: false }])).toBeNull();
   });
 
+  it('uma reserva só é a fallback quando não há conta comum ativa', () => {
+    const reserve = { id: 'reserva', name: 'Aposentadoria', active: true, isReserve: true };
+    expect(fallbackPaymentAccountId([reserve, ...accounts])).toBe('banco');
+    expect(withPaymentAccount([{ defaultPaymentAccountId: null }], [reserve, ...accounts])[0].defaultPaymentAccountId).toBe('banco');
+    expect(fallbackPaymentAccountId([reserve])).toBe('reserva');
+  });
+
   it('pagadora válida precisa existir e estar ativa', () => {
     expect(hasValidPaymentAccount({ defaultPaymentAccountId: 'pj' }, accounts)).toBe(true);
     expect(hasValidPaymentAccount({ defaultPaymentAccountId: null }, accounts)).toBe(false);
     expect(hasValidPaymentAccount({ defaultPaymentAccountId: 'antiga' }, accounts)).toBe(false);
     expect(hasValidPaymentAccount({ defaultPaymentAccountId: 'sumiu' }, accounts)).toBe(false);
+  });
+
+  it('conta encerrada continua a pagadora só de cartão já removido', () => {
+    const closed = [...accounts, { id: 'fim', name: 'Fim', active: false, closedAt: '2027-02-28T12:00:00.000Z' }];
+    expect(hasValidPaymentAccount({ defaultPaymentAccountId: 'fim', active: false }, closed)).toBe(true);
+    expect(hasValidPaymentAccount({ defaultPaymentAccountId: 'fim', active: true }, closed)).toBe(false);
+    expect(hasValidPaymentAccount({ defaultPaymentAccountId: 'antiga', active: false }, closed)).toBe(false);
   });
 
   it('withPaymentAccount só troca a pagadora de quem não tem uma válida', () => {

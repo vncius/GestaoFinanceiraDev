@@ -21,6 +21,9 @@ import {
   CreditCardInvoicesRepository,
 } from '../credit-cards/credit-cards.repository';
 import { BACKUP_VERSION, BackupBundle, ParsedStatementEntry } from './backup.types';
+import { withValidHolder } from '../accounts/reserve.utils';
+import { closedAccountError, isClosed } from '../accounts/closed-account.utils';
+import { withoutOrphanSeriesLegs } from '../transfers/transfer-series.utils';
 import { withPaymentAccount } from '../credit-cards/card-payment-account.utils';
 import { ExportCsvQuery, ImportStatementInput } from './backup.schemas';
 
@@ -97,11 +100,14 @@ export class BackupService {
       items.map((item) => ({ ...item, tenantId }));
 
     const { data } = bundle;
+    const financialTransactions = withoutOrphanSeriesLegs(data.financialTransactions);
 
     await Promise.all([
-      this.accountsRepo.replaceAll(tenantId, stamp(data.accounts)),
+      // Os ids das contas são preservados, então "guardada em" continua valendo;
+      // só uma referência inválida no arquivo é limpa.
+      this.accountsRepo.replaceAll(tenantId, stamp(withValidHolder(data.accounts))),
       this.categoriesRepo.replaceAll(tenantId, stamp(data.categories)),
-      this.transactionsRepo.replaceAll(tenantId, stamp(data.financialTransactions)),
+      this.transactionsRepo.replaceAll(tenantId, stamp(financialTransactions)),
       // Backups anteriores à U2 podem trazer cartão sem conta pagadora.
       this.creditCardsRepo.replaceAll(tenantId, stamp(withPaymentAccount(data.creditCards, data.accounts))),
       this.creditCardEntriesRepo.replaceAll(tenantId, stamp(data.creditCardEntries)),
@@ -118,7 +124,7 @@ export class BackupService {
         accounts: data.accounts.length,
         categories: data.categories.length,
         settings: data.settings.length,
-        financialTransactions: data.financialTransactions.length,
+        financialTransactions: financialTransactions.length,
         creditCards: data.creditCards.length,
         creditCardEntries: data.creditCardEntries.length,
         creditCardInstallments: data.creditCardInstallments.length,
@@ -273,6 +279,7 @@ export class BackupService {
   async importStatementEntries(tenantId: string, input: ImportStatementInput): Promise<{ created: number }> {
     const account = await this.accountsRepo.findById(input.accountId, tenantId);
     if (!account) throw new AppError('Conta não encontrada.', 404, 'backup.accountNotFound');
+    if (isClosed(account)) throw closedAccountError(account);
 
     const now = nowISO();
     const toCreate: FinancialTransaction[] = input.entries.map((entry) => ({

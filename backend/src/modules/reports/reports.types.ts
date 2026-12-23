@@ -49,13 +49,26 @@ export interface StatementTransfer {
   date: string;
   description: string;
   // Sob a ótica do escopo: com conta, 'in' entra nela; no consolidado, a perna
-  // da conta ativa (a contraparte é inativa ou externa).
+  // da conta comum (a contraparte é uma reserva, ou uma conta inativa ou externa).
   direction: 'in' | 'out';
   fromAccountName: string;
   toAccountName: string;
   amount: number;
   settled: boolean;
   autoReserve: boolean;
+  // Conta comum ↔ reserva, como na tela: "Guardar: <reserva>" ou "Retirar: <reserva>".
+  reserveMove: { kind: 'save' | 'withdraw'; reserveName: string } | null;
+}
+
+// Atualização de saldo de uma reserva; a soma por conta explica, com as
+// transferências, a diferença entre os saldos inicial e final dela.
+export interface StatementAdjustment {
+  id: string;
+  date: string;
+  accountName: string;
+  reason: string | null;
+  // Com sinal.
+  amount: number;
 }
 
 export interface StatementAccount {
@@ -64,6 +77,9 @@ export interface StatementAccount {
   // Saldo no início e no fim (realizado) do mês da referência.
   initialBalance: number;
   balance: number;
+  isReserve: boolean;
+  // Só nas reservas; null = fora das contas do app.
+  heldInAccountName: string | null;
 }
 
 export interface StatementReport {
@@ -72,6 +88,8 @@ export interface StatementReport {
   // null = todas as contas.
   scope: { accountId: string | null; accountName: string | null };
   generatedAt: string;
+  // O saldo do escopo é o dinheiro livre: há reservas e o escopo não é uma delas.
+  showsFree: boolean;
   summary: CashFlowSummary;
   accounts: StatementAccount[];
   // Só o realizado, como no Dashboard (decisão 6).
@@ -81,4 +99,6 @@ export interface StatementReport {
   expenses: StatementLine[];
   invoices: StatementInvoice[];
   transfers: StatementTransfer[];
+  // De todas as contas do escopo, mesmo no consolidado.
+  adjustments: StatementAdjustment[];
 }

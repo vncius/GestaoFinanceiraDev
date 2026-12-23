@@ -111,6 +111,8 @@ Mês atual → "Saldo hoje". Mês passado → "Saldo em <último dia>". Mês fut
 Rotas **não** mudam de path nesta fase (`/dashboard`, `/cash-flow`, `/credit-cards`, `/settings`); só rótulos. `/backup` passa a redirecionar (U5).
 
 ### D8 — Movimentações agrupada por situação
+
+> **Ordem substituída em 2026-12-22:** a lista passou a ter "Falta fazer" e "Já aconteceu" (mais recente primeiro). Ver a [proposta de organização](analise-organizacao/2-proposta.md), seção 4.
 Lista única agrupada em **Atrasados** (pendente com data < hoje; grupo só aparece se houver itens) → **A vencer** → **Concluídos** (recolhível). Ordenação por data dentro do grupo. Filtro rápido `Todos | Entradas | Saídas`; transferências aparecem em "Todos" e não entram nos totais de Entradas/Saídas (D2).
 
 ---

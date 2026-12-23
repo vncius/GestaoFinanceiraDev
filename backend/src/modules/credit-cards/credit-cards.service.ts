@@ -1,9 +1,11 @@
 import { AppError } from '../../shared/errors/app-error';
 import { generateId } from '../../shared/utils/id.utils';
 import { nowISO } from '../../shared/utils/date.utils';
+import { paymentDate as userPaymentDate } from '../../shared/utils/user-day.utils';
 import { getInvoiceMonth, addMonths, monthKey } from './credit-cards.date-utils';
 import { CategoriesRepository } from '../categories/categories.repository';
 import { AccountsRepository } from '../accounts/accounts.repository';
+import { assertAccountsOpen } from '../accounts/closed-account.utils';
 import { CategoryType } from '../categories/categories.types';
 import { FinancialTransactionsRepository } from '../financial-transactions/financial-transactions.repository';
 import {
@@ -195,10 +197,52 @@ export class CreditCardsService {
       throw new AppError('Informe a conta que paga a fatura do cartão.', 400, 'creditCard.paymentAccountRequired');
     }
     if (!this.accountsRepo) return;
+    await assertAccountsOpen(this.accountsRepo, tenantId, [accountId]);
     const account = await this.accountsRepo.findById(accountId, tenantId);
     if (!account || !account.active) {
       throw new AppError('Conta pagadora do cartão não encontrada ou inativa.', 404, 'creditCard.paymentAccountNotFound');
     }
+  }
+
+  // Fatura paga por uma conta já encerrada faz parte do histórico dela: não pode
+  // ser reaberta nem mudar de valor.
+  private async assertInvoicesOpen(tenantId: string, invoices: (CreditCardInvoice | null)[]): Promise<void> {
+    if (!this.accountsRepo) return;
+    const payers = invoices.filter((inv) => inv?.status === InvoiceStatus.PAID).map((inv) => inv!.paymentAccountId);
+    await assertAccountsOpen(this.accountsRepo, tenantId, payers);
+  }
+
+  // O mesmo para as faturas dos meses em que uma compra vai cair (também usado
+  // pela importação de fatura, antes de gravar qualquer linha).
+  async assertMonthsOpen(tenantId: string, cardId: string, months: { month: number; year: number }[]): Promise<void> {
+    const invoices: (CreditCardInvoice | null)[] = [];
+    for (const { month, year } of months) {
+      invoices.push(await this.invoicesRepo.findByCardAndMonth(tenantId, cardId, month, year));
+    }
+    await this.assertInvoicesOpen(tenantId, invoices);
+  }
+
+  private async assertInstallmentsOpen(tenantId: string, installments: CreditCardInstallment[]): Promise<void> {
+    const ids = new Set(
+      installments.filter((i) => i.status !== InstallmentStatus.CANCELED).map((i) => i.creditCardInvoiceId),
+    );
+    const invoices: (CreditCardInvoice | null)[] = [];
+    for (const id of ids) if (id) invoices.push(await this.invoicesRepo.findById(id, tenantId));
+    await this.assertInvoicesOpen(tenantId, invoices);
+  }
+
+  // Meses em que as parcelas de um lançamento nascem. O fixo já preenche até o mês atual.
+  private entryMonths(
+    first: { month: number; year: number },
+    count: number,
+    entryType: string,
+  ): { month: number; year: number }[] {
+    const today = new Date();
+    const total =
+      entryType === CardEntryType.FIXED
+        ? Math.max(1, monthKey(today.getMonth() + 1, today.getFullYear()) - monthKey(first.month, first.year) + 1)
+        : count;
+    return Array.from({ length: total }, (_, i) => addMonths(first.month, first.year, i));
   }
 
   async softDelete(id: string, tenantId: string): Promise<void> {
@@ -351,6 +395,8 @@ export class CreditCardsService {
       count = input.installmentsCount!;
     }
 
+    await this.assertMonthsOpen(tenantId, cardId, this.entryMonths(firstMonth, count, input.entryType));
+
     const base = Math.floor(input.totalAmount / count);
     const remainder = input.totalAmount - base * count;
 
@@ -461,6 +507,17 @@ export class CreditCardsService {
 
     // 1. Cancela parcelas existentes e coleta faturas afetadas
     const existingInstallments = await this.installmentsRepo.findByEntryId(tenantId, entryId);
+    await this.assertInstallmentsOpen(tenantId, existingInstallments);
+    const nextType = input.entryType ?? entry.entryType;
+    await this.assertMonthsOpen(
+      tenantId,
+      cardId,
+      this.entryMonths(
+        getInvoiceMonth(input.purchaseDate ?? entry.purchaseDate, entry.closingDayUsed),
+        nextType === CardEntryType.INSTALLMENT ? (input.installmentsCount ?? entry.installmentsCount) : 1,
+        nextType,
+      ),
+    );
     const affectedInvoiceIds = new Set<string>();
 
     for (const inst of existingInstallments) {
@@ -605,6 +662,7 @@ export class CreditCardsService {
     const now = nowISO();
 
     const installments = await this.installmentsRepo.findByEntryId(tenantId, entryId);
+    await this.assertInstallmentsOpen(tenantId, installments);
     const affectedInvoiceIds = new Set<string>();
 
     for (const inst of installments) {
@@ -642,6 +700,7 @@ export class CreditCardsService {
     const active = installments.filter((i) => i.status !== InstallmentStatus.CANCELED);
     const toCancel = active.filter((i) => monthKey(i.month, i.year) >= refKey);
     const remaining = active.filter((i) => monthKey(i.month, i.year) < refKey);
+    await this.assertInstallmentsOpen(tenantId, toCancel);
 
     const affectedInvoiceIds = new Set<string>();
     for (const inst of toCancel) {
@@ -683,6 +742,7 @@ export class CreditCardsService {
       const key = monthKey(i.month, i.year);
       return scope === 'CURRENT' ? key === refKey : key >= refKey;
     });
+    await this.assertInstallmentsOpen(tenantId, toCancel);
 
     for (const inst of toCancel) {
       if (inst.creditCardInvoiceId) affectedInvoiceIds.add(inst.creditCardInvoiceId);
@@ -730,8 +790,12 @@ export class CreditCardsService {
     invoiceId: string,
     tenantId: string,
     input: PayInvoiceInput,
+    timeZone?: string,
   ): Promise<CreditCardInvoice> {
-    const card = await this.findById(cardId, tenantId);
+    // Cartão removido também: a fatura que ficou em aberto continua a pagar em
+    // Movimentações e impede encerrar a conta que a paga.
+    const card = await this.cardsRepo.findById(cardId, tenantId);
+    if (!card) throw new AppError('Cartão não encontrado.', 404, 'creditCard.notFound');
     const invoice = await this.invoicesRepo.findById(invoiceId, tenantId);
 
     if (!invoice) throw new AppError('Fatura não encontrada.', 404, 'creditCardInvoice.notFound');
@@ -743,9 +807,11 @@ export class CreditCardsService {
       throw new AppError('Fatura cancelada não pode ser paga.', 400, 'creditCardInvoice.canceled');
 
     const paymentAccountId = input?.paymentAccountId ?? card.defaultPaymentAccountId ?? null;
+    if (this.accountsRepo) await assertAccountsOpen(this.accountsRepo, tenantId, [paymentAccountId]);
 
     const now = nowISO();
-    const paymentDate = input?.paymentDate ?? invoice.dueDate;
+    const paidAt = input?.actualDate ? userPaymentDate(input.actualDate, timeZone) : now;
+    const paymentDate = invoice.dueDate;
 
     await this.transactionsRepo.create({
       id: generateId(),
@@ -755,7 +821,7 @@ export class CreditCardsService {
       categoryId: null,
       amount: invoice.totalAmount,
       expectedDate: paymentDate,
-      actualDate: now,
+      actualDate: paidAt,
       status: TransactionStatus.PAID,
       sourceAccountId: paymentAccountId,
       targetAccountId: null,
@@ -818,6 +884,31 @@ export class CreditCardsService {
     }, tenantId);
   }
 
+  // Corrige o dia em que uma fatura paga foi paga. Fica na transação de
+  // pagamento; a fatura e o mês dela não mudam.
+  async setPaymentDate(
+    cardId: string,
+    invoiceId: string,
+    tenantId: string,
+    actualDate: string,
+    timeZone?: string,
+  ): Promise<CreditCardInvoice> {
+    const invoice = await this.invoicesRepo.findById(invoiceId, tenantId);
+
+    if (!invoice) throw new AppError('Fatura não encontrada.', 404, 'creditCardInvoice.notFound');
+    if (invoice.creditCardId !== cardId)
+      throw new AppError('Fatura não pertence a este cartão.', 400, 'creditCardInvoice.belongsToOtherCard');
+    if (invoice.status !== InvoiceStatus.PAID)
+      throw new AppError('Só dá para corrigir a data do que já foi pago ou recebido.', 400, 'transaction.notSettledCannotDate');
+
+    const patch = { actualDate: userPaymentDate(actualDate, timeZone), updatedAt: nowISO() };
+    const linked = await this.transactionsRepo.findByOrigin(tenantId, OriginType.CREDIT_CARD_INVOICE, invoiceId);
+    for (const tx of linked) {
+      if (tx.status === TransactionStatus.PAID) await this.transactionsRepo.update(tx.id, patch, tenantId);
+    }
+    return invoice;
+  }
+
   // Reverte o pagamento de uma fatura: estorna a FinancialTransaction (nunca
   // apagada, só marcada REVERSED) e soft-deleta o lançamento PAYMENT interno
   // criado por payInvoice. Único caminho autorizado a remover um entry
@@ -863,6 +954,7 @@ export class CreditCardsService {
       throw new AppError('Fatura não pertence a este cartão.', 400, 'creditCardInvoice.belongsToOtherCard');
     if (invoice.status !== InvoiceStatus.PAID)
       throw new AppError('Apenas faturas pagas podem ser revertidas.', 400, 'creditCardInvoice.notPaid');
+    await this.assertInvoicesOpen(tenantId, [invoice]);
 
     const now = nowISO();
 

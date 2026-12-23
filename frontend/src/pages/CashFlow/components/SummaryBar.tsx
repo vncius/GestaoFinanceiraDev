@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { CashFlowSummary } from '../../../types';
 import { formatCurrency } from '../../../utils/money';
 import { HelpTip } from '../../../components/ui/Tooltip';
-import { projectionRange, summarizeMonth } from '../../../utils/month-summary';
+import { projectionRange, reserveLines, summarizeMonth } from '../../../utils/month-summary';
 import { formatMonthYearShort } from '../../../utils/date';
 
 // Resumo do mês no topo de Movimentações (U9 do plano de UX). Antes era uma
@@ -44,12 +44,15 @@ export function SummaryBar({
   year,
   expanded,
   onToggleExpanded,
+  free = false,
 }: {
   summary: CashFlowSummary;
   month: number;
   year: number;
   expanded: boolean;
   onToggleExpanded: () => void;
+  // Há reservas e a tela não é a de uma delas: o saldo é o dinheiro livre.
+  free?: boolean;
 }) {
   const { t, i18n } = useTranslation('cashFlow');
   const v = summarizeMonth(s);
@@ -62,35 +65,70 @@ export function SummaryBar({
       })
     : null;
 
-  const details = [
-    { label: t('summaryBar.initial'), value: v.initialBalance, tooltip: t('summaryBar.initialTooltip') },
+  // Mesmos números, com o nome de "livre" quando há reservas.
+  const named = (key: 'initial' | 'finalBalance' | 'projectedBalance' | 'projectedInitialBalance') => {
+    const base = free ? `summaryBar.free.${key}` : `summaryBar.${key}`;
+    return { label: t(base), tooltip: t(`${base}Tooltip`) };
+  };
+  const reserveDetails = (which: 'realized' | 'expected') =>
+    reserveLines(v, which).map(({ key, value }) => ({
+      label: t(`reserves.lines.${key}`, { ns: 'common' }),
+      value,
+      tooltip: t(`reserves.lines.${key}Tooltip`, { ns: 'common' }),
+    }));
+
+  const details: { label: string; value: number; tooltip?: string }[] = [
+    { ...named('initial'), value: v.initialBalance },
     ...(v.betweenAccounts !== 0
       ? [{ label: t('summaryBar.betweenAccounts'), value: v.betweenAccounts, tooltip: t('summaryBar.betweenAccountsTooltip') }]
       : []),
-    { label: t('summaryBar.projectedInitialBalance'), value: v.projectedBase, tooltip: t('summaryBar.projectedInitialBalanceTooltip') },
+    ...(['advanceIncome', 'advanceExpenses', 'advanceBetweenAccounts'] as const)
+      .filter((key) => v[key] !== 0)
+      .map((key) => ({ label: t(`summaryBar.${key}`), value: v[key], tooltip: t(`summaryBar.${key}Tooltip`) })),
+    ...reserveDetails('realized'),
+    ...(v.adjustments !== 0
+      ? [{ label: t('summaryBar.adjustments'), value: v.adjustments, tooltip: t('summaryBar.adjustmentsTooltip') }]
+      : []),
+    { ...named('projectedInitialBalance'), value: v.projectedBase },
     { label: t('summaryBar.expectedIncome'), value: v.expectedIncome },
     { label: t('summaryBar.expectedExpense'), value: v.expectedExpenses },
     ...(v.expectedBetweenAccounts !== 0
       ? [{ label: t('summaryBar.expectedBetweenAccounts'), value: v.expectedBetweenAccounts }]
       : []),
+    ...reserveDetails('expected'),
   ];
+
+  // Com "Falta guardar" junto dos outros dois, a linha passa a ter quatro números.
+  const fourCells = v.pendingIncome !== 0 && v.pendingExpenses !== 0 && v.pendingSavings !== 0;
 
   return (
     <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 px-4 py-3 sm:px-5 sm:py-4">
+      {/* Zerados somem (menos os saldos): "Falta pagar 0" não ajuda. */}
       <div className="grid grid-cols-3 gap-3">
-        <Cell label={t('summaryBar.income')} value={v.income} color="text-green-600 dark:text-green-400" />
-        <Cell label={t('summaryBar.expense')} value={v.expenses} color="text-red-500 dark:text-red-400" />
-        <Cell label={t('summaryBar.finalBalance')} value={v.balance} color={balanceColor(v.balance)} tooltip={t('summaryBar.finalBalanceTooltip')} bold />
+        {v.income !== 0 && <Cell label={t('summaryBar.income')} value={v.income} color="text-green-600 dark:text-green-400" />}
+        {v.expenses !== 0 && <Cell label={t('summaryBar.expense')} value={v.expenses} color="text-red-500 dark:text-red-400" />}
+        <Cell {...named('finalBalance')} value={v.balance} color={balanceColor(v.balance)} bold />
       </div>
 
-      <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-gray-100 dark:border-gray-700">
-        <Cell label={t('summaryBar.pendingIncome')} value={v.pendingIncome} color="text-gray-700 dark:text-gray-200" />
-        <Cell label={t('summaryBar.pendingExpenses')} value={v.pendingExpenses} color="text-gray-700 dark:text-gray-200" />
+      <div className={`grid ${fourCells ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-3 mt-3 pt-3 border-t border-gray-100 dark:border-gray-700`}>
+        {v.pendingIncome !== 0 && (
+          <Cell label={t('summaryBar.pendingIncome')} value={v.pendingIncome} color="text-gray-700 dark:text-gray-200" />
+        )}
+        {v.pendingExpenses !== 0 && (
+          <Cell label={t('summaryBar.pendingExpenses')} value={v.pendingExpenses} color="text-gray-700 dark:text-gray-200" />
+        )}
+        {v.pendingSavings !== 0 && (
+          <Cell
+            label={t('summaryBar.pendingSavings')}
+            tooltip={t('summaryBar.pendingSavingsTooltip')}
+            value={v.pendingSavings}
+            color="text-gray-700 dark:text-gray-200"
+          />
+        )}
         <Cell
-          label={t('summaryBar.projectedBalance')}
+          {...named('projectedBalance')}
           value={v.projectedBalance}
           color={balanceColor(v.projectedBalance)}
-          tooltip={t('summaryBar.projectedBalanceTooltip')}
           bold
         />
       </div>

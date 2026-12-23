@@ -29,7 +29,13 @@
     "monthActions": "Ações do mês",
     "importStatement": "Importar extrato bancário",
     "exportExcel": "Exportar relatório (Excel)",
-    "exportPdf": "Exportar relatório (PDF)"
+    "exportPdf": "Exportar relatório (PDF)",
+    "viewBy": {
+      "label": "Ver por",
+      "date": "Data",
+      "category": "Categoria",
+      "account": "Conta"
+    }
   },
   "summaryBar": {
     "income": "Entrou",
@@ -38,6 +44,8 @@
     "finalBalanceTooltip": "Saldo da conta selecionada considerando só o que já foi pago ou recebido.",
     "pendingIncome": "Falta receber",
     "pendingExpenses": "Falta pagar",
+    "pendingSavings": "Falta guardar",
+    "pendingSavingsTooltip": "O que ainda falta passar das contas para as suas reservas neste mês. Não conta como gasto.",
     "projectedBalance": "Previsto",
     "projectedBalanceTooltip": "Saldo mais o que ainda falta receber, menos o que ainda falta pagar.",
     "expand": "Ver detalhes",
@@ -46,12 +54,30 @@
     "initialTooltip": "Saldo da conta selecionada no início do mês, antes de qualquer entrada ou saída.",
     "betweenAccounts": "Entre suas contas",
     "betweenAccountsTooltip": "Transferências entre suas próprias contas no mês (recebidas − enviadas). Não contam como entrada nem saída.",
+    "advanceIncome": "Recebido adiantado de outros meses",
+    "advanceIncomeTooltip": "Já entrou na conta, mas é de meses seguintes. Aparece em \"Entrou\" no mês a que pertence.",
+    "advanceExpenses": "Pago adiantado de outros meses",
+    "advanceExpensesTooltip": "Já saiu da conta, mas vence em meses seguintes. Aparece em \"Saiu\" no mês do vencimento.",
+    "advanceBetweenAccounts": "Adiantado entre suas contas",
+    "advanceBetweenAccountsTooltip": "Transferências de meses seguintes já feitas entre suas contas (recebidas − enviadas).",
+    "adjustments": "Saldo atualizado (ajustes)",
+    "adjustmentsTooltip": "Diferença das atualizações de saldo do mês. Muda o saldo, mas não conta como entrada nem saída.",
     "projectedInitialBalance": "Saldo atual",
     "projectedInitialBalanceTooltip": "Saldo considerando só o que já foi pago ou recebido. A previsão soma a ele o que ainda falta receber e pagar.",
     "expectedIncome": "Previsto a receber",
     "expectedExpense": "Previsto a pagar",
     "expectedBetweenAccounts": "Previsto entre suas contas",
-    "projectionRange": "Previstos acumulados de {{from}} a {{to}}"
+    "projectionRange": "Previstos acumulados de {{from}} a {{to}}",
+    "free": {
+      "finalBalance": "Livre",
+      "finalBalanceTooltip": "O que você pode gastar: saldo das contas sem o que está nas reservas, considerando só o que já foi pago ou recebido.",
+      "projectedBalance": "Livre previsto",
+      "projectedBalanceTooltip": "Livre mais o que ainda falta receber, menos o que ainda falta pagar e guardar.",
+      "initial": "Livre no início do mês",
+      "initialTooltip": "Quanto estava livre no início do mês, antes de qualquer entrada ou saída.",
+      "projectedInitialBalance": "Livre atual",
+      "projectedInitialBalanceTooltip": "Livre considerando só o que já foi pago ou recebido. A previsão soma a ele o que ainda falta."
+    }
   },
   "grid": {
     "actions": {
@@ -106,8 +132,12 @@
       "targetAccount": "Conta de destino",
       "amount": "Valor *",
       "date": "Data *",
+      "firstDate": "Primeira data *",
+      "repeat": "Repetir todo mês",
+      "repeatHint": "Todo mês ela aparece como pendente, para você marcar quando fizer. Se já cadastrou transferências avulsas para os próximos meses, comece depois delas.",
       "notes": "Observações"
     },
+    "repeats": "Repete todo mês. Para parar, exclua e escolha \"Esta e as futuras\".",
     "validation": {
       "description": "Descrição",
       "amount": "Valor",
@@ -124,13 +154,19 @@
       "installmentTitle": "Excluir parcela",
       "installmentDescription": "é uma parcela. Deseja excluir só esta, ou esta e todas as próximas? As parcelas anteriores nunca são alteradas.",
       "title": "Excluir lançamento fixo",
-      "description": "é um lançamento fixo. Deseja excluir só deste mês, ou deste e de todos os próximos? Os meses anteriores nunca são alterados."
+      "description": "é um lançamento fixo. Deseja excluir só deste mês, ou deste e de todos os próximos? Os meses anteriores nunca são alterados.",
+      "transferTitle": "Excluir transferência fixa",
+      "transferDescription": "se repete todo mês. Deseja excluir só deste mês, ou deste e de todos os próximos? Some das duas contas, e o que já foi feito fica.",
+      "transferDoneDescription": "já foi feita neste mês. \"Só este mês\" desmarca e exclui este mês. \"Esta e as futuras\" encerra a repetição e deixa este como está."
     },
     "scopedEdit": {
       "installmentTitle": "Alterar parcela",
       "installmentDescription": "é uma parcela. Deseja aplicar a alteração só nesta, ou nesta e em todas as próximas? As parcelas anteriores nunca são alteradas.",
       "title": "Alterar lançamento fixo",
-      "description": "é um lançamento fixo. Deseja aplicar a alteração só neste mês, ou neste e em todos os próximos? Os meses anteriores nunca são alterados."
+      "description": "é um lançamento fixo. Deseja aplicar a alteração só neste mês, ou neste e em todos os próximos? Os meses anteriores nunca são alterados.",
+      "transferTitle": "Alterar transferência fixa",
+      "transferDescription": "se repete todo mês. Deseja aplicar a alteração só neste mês, ou neste e em todos os próximos? Vale para as duas contas, e o que já foi feito não muda.",
+      "transferDoneDescription": "já foi feita neste mês. \"Só este mês\" corrige o que foi feito. \"Esta e as futuras\" muda só os próximos e deixa este como está."
     },
     "confirmClearAll": "Limpar todos os {{count}} lançamento(s) deste mês (entradas, pagamentos, gastos fora do comum e transferências)? Transferências excluídas também somem da outra conta. Esta ação não pode ser desfeita.",
     "clearAllError": "Não foi possível limpar todos os lançamentos deste mês.",
@@ -151,11 +187,11 @@
       "transfer": "Transferência entre contas"
     },
     "groups": {
-      "overdue": "Atrasados",
-      "upcoming": "A vencer",
-      "done": "Concluídos"
+      "pending": "Falta fazer",
+      "done": "Já aconteceu"
     },
     "badges": {
+      "overdue": "Atrasado",
       "installment": "Parcela {{installment}}",
       "fixed": "Fixo",
       "extra": "Fora do comum",
@@ -165,13 +201,30 @@
       "invoiceTax_other": "Imposto · {{count}} NFs",
       "invoiceLocked": "Imposto do mês já pago"
     },
+    "dueWas": "vencia {{date}}",
+    "expectedWas": "previsto {{date}}",
+    "purchasedOn": "compra {{date}}",
     "invoiceOf": "Fatura {{card}}",
     "noResults": "Nenhum lançamento encontrado com esses filtros",
     "focus": {
       "total": "Total efetivado:",
       "clear": "Limpar filtro",
       "noCategory": "Sem categoria"
-    }
+    },
+    "reserveMove": {
+      "save": "Guardar: {{name}}",
+      "withdraw": "Retirar: {{name}}"
+    },
+    "balanceUpdated": "Saldo atualizado",
+    "viewGroups": {
+      "transfers": "Transferências e aportes",
+      "adjustments": "Atualizações de saldo",
+      "difference": "Diferença da fatura",
+      "noAccount": "Sem conta",
+      "loading": "Carregando compras do cartão...",
+      "error": "Não foi possível carregar as compras do cartão. Recarregue a página ou use \"Ver por: Data\"."
+    },
+    "groupTotals": "Entrou {{income}} · Saiu {{expenses}}"
   },
   "movementForm": {
     "title": {
@@ -224,8 +277,8 @@
     "moreOptions": "Mais opções",
     "lessOptions": "Menos opções",
     "splitPreview": "{{count}}x de {{amount}} = {{total}}. Última parcela em {{end}}.",
-    "installmentLocked": "Parcela {{number}} de {{total}}. Para encerrar o parcelamento, exclua \"esta e as próximas\".",
-    "fixedLocked": "Lançamento fixo: repete todo mês. Para parar, exclua \"este e os próximos\".",
+    "installmentLocked": "Parcela {{number}} de {{total}}. Para encerrar o parcelamento, exclua e escolha \"Esta e as futuras\".",
+    "fixedLocked": "Lançamento fixo: repete todo mês. Para parar, exclua e escolha \"Esta e as futuras\".",
     "transferLink": "Transferência entre suas contas",
     "markReceived": "Marcar como recebido",
     "markPaid": "Marcar como pago",
@@ -265,5 +318,20 @@
     "invoiceLocked": "O imposto de {{month}} já foi pago, então esta nota fiscal não pode ser alterada nem excluída (só descrição, categoria e observações). Desmarque o pagamento do imposto primeiro.",
     "clearAllSkipped_one": "{{count}} lançamento ligado ao imposto sobre nota fiscal fica (o imposto a pagar ou uma nota fiscal com o imposto já pago).",
     "clearAllSkipped_other": "{{count}} lançamentos ligados ao imposto sobre nota fiscal ficam (o imposto a pagar ou notas fiscais com o imposto já pago)."
+  },
+  "reserveView": {
+    "title": "Movimentações de {{name}}",
+    "close": "Voltar às contas"
+  },
+  "closedAccount": {
+    "closedOn": "Conta encerrada em {{date}}",
+    "deactivated": "Conta desativada",
+    "locked": "A conta {{account}} está encerrada, então valor, data e conta não podem mudar. Para isso, reabra a conta em Configurações → Contas.",
+    "clearAllSkipped_one": "{{count}} transferência com conta encerrada fica.",
+    "clearAllSkipped_other": "{{count}} transferências com conta encerrada ficam."
+  },
+  "invoiceDate": {
+    "title": "Fatura {{card}}",
+    "open": "Abrir fatura"
   }
 }

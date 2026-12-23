@@ -55,5 +55,101 @@
     "newPlaceholder": "Nome da nova categoria",
     "create": "Criar",
     "cancel": "Cancelar"
+  },
+  "reserves": {
+    "group": "Reservas",
+    "heldIn": "Guardada em {{account}}",
+    "outside": "Fora das contas do app",
+    "lines": {
+      "saved": "Guardado em reservas",
+      "savedTooltip": "Saiu do livre e foi para as reservas neste mês. Não conta como gasto.",
+      "withdrawn": "Retirado das reservas",
+      "withdrawnTooltip": "Saiu das reservas e voltou para o livre neste mês. Não conta como entrada.",
+      "paid": "Pago direto das reservas",
+      "paidTooltip": "Já está em \"Saiu\", mas quem pagou foi uma reserva: o livre não diminuiu.",
+      "received": "Recebido direto nas reservas",
+      "receivedTooltip": "Já está em \"Entrou\", mas foi para uma reserva: o livre não aumentou.",
+      "advanceSaved": "Guardado adiantado de outros meses",
+      "advanceSavedTooltip": "Já foi para as reservas, mas é de meses seguintes.",
+      "advanceWithdrawn": "Retirado adiantado de outros meses",
+      "advanceWithdrawnTooltip": "Já saiu das reservas, mas é de meses seguintes.",
+      "expectedSaved": "Previsto guardar em reservas",
+      "expectedSavedTooltip": "Ainda vai sair do livre para as reservas.",
+      "expectedWithdrawn": "Previsto retirar das reservas",
+      "expectedWithdrawnTooltip": "Ainda vai voltar das reservas para o livre.",
+      "expectedPaid": "Previsto pagar direto das reservas",
+      "expectedPaidTooltip": "Já está em \"Previsto a pagar\", mas uma reserva vai pagar: o livre não diminui.",
+      "expectedReceived": "Previsto receber direto nas reservas",
+      "expectedReceivedTooltip": "Já está em \"Previsto a receber\", mas vai para uma reserva: o livre não aumenta."
+    }
+  },
+  "balanceUpdate": {
+    "update": "Atualizar saldo",
+    "history": "Histórico",
+    "updateOf": "Atualizar saldo de {{name}}",
+    "historyOf": "Histórico de {{name}}",
+    "formTitle": "Atualizar saldo: {{name}}",
+    "editTitle": "Corrigir atualização: {{name}}",
+    "historyTitle": "Evolução de {{name}}",
+    "deleteTitle": "Excluir atualização",
+    "balanceNow": "Quanto há agora",
+    "balanceOnDate": "Quanto havia nesse dia",
+    "date": "Data",
+    "reason": "Motivo (opcional)",
+    "reasonPlaceholder": "Ex.: rendimento do mês",
+    "future": "A data não pode ser futura.",
+    "computed": "Saldo no app em {{date}}",
+    "difference": "Diferença",
+    "calculating": "Calculando...",
+    "previewError": "Não foi possível calcular a diferença.",
+    "retry": "Tentar de novo",
+    "noDifference": "Sem diferença: fica registrado que você conferiu.",
+    "notExpense": "A diferença muda só o saldo da reserva. Não conta como entrada nem gasto.",
+    "laterMovements": "Há movimentos depois dessa data ({{amount}}). O saldo de hoje será {{balance}}.",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "delete": "Excluir",
+    "deleteText": "Excluir a atualização de {{date}} ({{difference}})? O saldo da reserva volta a ser calculado sem ela.",
+    "loading": "Carregando histórico...",
+    "loadError": "Não foi possível carregar o histórico.",
+    "currentBalance": "Saldo hoje",
+    "byMonth": "Por mês",
+    "updates": "Atualizações",
+    "empty": "Nenhuma atualização ainda. Informe quanto há na reserva para começar a acompanhar.",
+    "showAllMonths": "Ver todos os meses ({{count}})",
+    "columns": {
+      "month": "Mês",
+      "contributions": "Aportes",
+      "adjustments": "Variação",
+      "direct": "Direto",
+      "balance": "Saldo"
+    },
+    "legend": "Saldo: no fim do mês. Aportes: o que você guardou menos o que retirou. Variação: diferença das atualizações de saldo (\"—\" = mês sem atualização).",
+    "legendDirect": "Direto: gastos e entradas lançados na própria reserva.",
+    "fromTo": "De {{from}} para {{to}}",
+    "checked": "Conferido, sem diferença",
+    "edit": "Corrigir atualização de {{date}}",
+    "remove": "Excluir atualização de {{date}}",
+    "closed": "Conta encerrada: o histórico é só para consulta. Para corrigir, reabra a conta em Configurações → Contas.",
+    "notReserve": "Esta conta não é mais uma reserva: as atualizações antigas só podem ser excluídas."
+  },
+  "paymentDate": {
+    "otherDay": {
+      "paid": "Pagou em outro dia?",
+      "received": "Recebeu em outro dia?",
+      "done": "Fez em outro dia?"
+    },
+    "label": {
+      "paid": "Dia do pagamento",
+      "received": "Dia do recebimento",
+      "done": "Dia em que foi feita"
+    },
+    "pendingHint": {
+      "paid": "Vale ao marcar como pago.",
+      "received": "Vale ao marcar como recebido.",
+      "done": "Vale ao marcar como feita."
+    },
+    "correctHint": "Só o dia muda: o lançamento continua no mesmo mês.",
+    "future": "A data de pagamento não pode ser futura."
   }
 }

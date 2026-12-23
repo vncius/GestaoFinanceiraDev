@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
+  actualDayKey,
   categoryFocusHref,
   filterMovements,
   groupBySituation,
+  isOverdue,
+  movementDay,
+  splitByDay,
   matchesCategoryFocus,
   parseCategoryFocus,
   settledTotal,
@@ -22,7 +26,7 @@ function tx(id: string, date: string, status: FinancialTransaction['status'], ex
 const transfer: TransferFlowItem = {
   id: 't1', transferGroupId: 'g1', accountId: 'a', direction: 'OUT', description: 'Para reserva', amount: 500,
   expectedDate: '2026-10-02T12:00:00.000Z', actualDate: null, status: 'PAID', notes: null,
-  counterpartAccountId: 'b', counterpartAccountName: 'Reserva', isAutoReserve: true,
+  counterpartAccountId: 'b', counterpartAccountName: 'Reserva', isAutoReserve: true, isReserveMove: false, recurrence: 'UNIQUE',
 };
 
 const invoice = (id: string, total: number, status: CreditCardInvoice['status']): CreditCardInvoice => ({
@@ -41,6 +45,15 @@ describe('toMovements', () => {
     cardFallbackName: 'Cartão',
   });
 
+  it('transferência que repete todo mês ganha a marca de fixo', () => {
+    const [row] = toMovements({
+      entries: [], payments: [], extraExpenses: [], creditCards: [], cardNames: new Map(), cardFallbackName: '',
+      transfers: [{ ...transfer, recurrence: 'FIXED' }],
+    });
+    expect(row.isFixed).toBe(true);
+    expect(items.find((i) => i.kind === 'transfer')!.isFixed).toBe(false);
+  });
+
   it('une os cinco tipos com sentido e marcadores', () => {
     const byKey = Object.fromEntries(items.map((i) => [i.key, i]));
     expect(byKey['income:Salário']).toMatchObject({ direction: 'in', settled: true });
@@ -48,6 +61,21 @@ describe('toMovements', () => {
     expect(byKey['extra:Conserto'].kind).toBe('extra');
     expect(byKey['transfer:t1']).toMatchObject({ direction: 'out', actionId: 'g1', isAutoReserve: true, counterpartAccountName: 'Reserva' });
     expect(byKey['invoice:i1']).toMatchObject({ description: 'Nubank', amount: 30000, settled: false });
+  });
+
+  it('transferência com reserva vira "Guardar"/"Retirar" e é achada pelo título e pela descrição', () => {
+    const moves = toMovements({
+      entries: [], payments: [], extraExpenses: [], creditCards: [], cardNames: new Map(), cardFallbackName: '',
+      transfers: [
+        { ...transfer, isReserveMove: true },
+        { ...transfer, id: 't2', direction: 'IN', isReserveMove: true },
+        { ...transfer, id: 't3' },
+      ],
+      reserveMoveTitle: (move, name) => `${move === 'save' ? 'Guardar' : 'Retirar'}: ${name}`,
+    });
+    expect(moves.map((m) => [m.reserveMove, m.title])).toEqual([
+      ['save', 'Guardar: Reserva'], ['withdraw', 'Retirar: Reserva'], [undefined, undefined],
+    ]);
   });
 
   it('ignora fatura vazia ainda não paga', () => {
@@ -77,9 +105,19 @@ describe('compras no cartão', () => {
   });
 
   it('agrupa pelo vencimento da fatura, não pela data da compra', () => {
-    const groups = groupBySituation(build([cardItem('Compra antiga')]), '2026-10-01');
-    expect(groups.upcoming).toHaveLength(1);
-    expect(groups.overdue).toHaveLength(0);
+    const [item] = build([cardItem('Compra antiga')]);
+    expect(movementDay(item)).toBe('2026-10-15');
+    expect(isOverdue(item, '2026-10-01')).toBe(false);
+  });
+
+  it('paga, leva o dia em que a fatura foi paga', () => {
+    const [item] = toMovements({
+      entries: [], payments: [], extraExpenses: [], transfers: [], creditCards: [],
+      cardItems: [cardItem('TV', { invoicePaid: true })],
+      cardInvoices: [{ ...invoice('i1', 5000, 'PAID'), actualDate: '2026-10-09' }],
+      cardNames: new Map(), cardFallbackName: 'Cartão',
+    });
+    expect(movementDay(item)).toBe('2026-10-09');
   });
 
   it('soma no total do filtro só o efetivado, descontando estornos', () => {
@@ -87,7 +125,7 @@ describe('compras no cartão', () => {
       cardItem('Paga', { amount: 10000, invoicePaid: true }),
       cardItem('Estorno', { amount: -2000, invoicePaid: true }),
       cardItem('Aberta', { amount: 7000 }),
-    ]), '2026-10-01');
+    ]));
     expect(settledTotal(groups)).toBe(8000);
   });
 });
@@ -109,25 +147,65 @@ describe('filtro por categoria vindo do Início', () => {
 });
 
 describe('groupBySituation', () => {
-  it('separa atrasados, a vencer e concluídos, cada grupo por data', () => {
-    const items = toMovements({
-      entries: [],
-      payments: [
-        tx('C', '2026-10-25', 'PENDING'),
-        tx('A', '2026-10-01', 'PENDING'),
-        tx('Hoje', '2026-10-13', 'PENDING'),
-        tx('Pago', '2026-10-03', 'PAID'),
+  const build = (payments: FinancialTransaction[], creditCards: CreditCardInvoice[] = []) => toMovements({
+    entries: [], payments, extraExpenses: [], transfers: [], creditCards,
+    cardNames: new Map([['card', 'Nubank']]), cardFallbackName: 'Cartão',
+  });
+  const names = (items: { description: string }[]) => items.map((i) => i.description);
+
+  it('"Falta fazer" junta atrasados e a vencer, o que vence antes primeiro', () => {
+    const g = groupBySituation(build([
+      tx('C', '2026-10-25', 'PENDING'),
+      tx('A', '2026-10-01', 'PENDING'),
+      tx('Hoje', '2026-10-13', 'PENDING'),
+      tx('Pago', '2026-10-03', 'PAID'),
+    ]));
+    expect(names(g.pending)).toEqual(['A', 'Hoje', 'C']);
+    expect(g.pending.map((i) => isOverdue(i, '2026-10-13'))).toEqual([true, false, false]);
+    expect(names(g.done)).toEqual(['Pago']);
+  });
+
+  it('"Já aconteceu" ordena pelo dia do pagamento, o mais recente primeiro', () => {
+    const g = groupBySituation(build(
+      [
+        tx('Sem data real', '2026-10-12', 'PAID'),
+        tx('Adiantado', '2026-10-25', 'PAID', { actualDate: '2026-10-05' }),
+        tx('Atrasado', '2026-10-01', 'PAID', { actualDate: '2026-10-20' }),
       ],
-      extraExpenses: [],
-      transfers: [],
-      creditCards: [],
-      cardNames: new Map(),
-      cardFallbackName: '',
-    });
-    const g = groupBySituation(items, '2026-10-13');
-    expect(g.overdue.map((i) => i.description)).toEqual(['A']);
-    expect(g.upcoming.map((i) => i.description)).toEqual(['Hoje', 'C']);
-    expect(g.done.map((i) => i.description)).toEqual(['Pago']);
+      [{ ...invoice('i1', 30000, 'PAID'), actualDate: '2026-10-08' }],
+    ));
+    expect(names(g.done)).toEqual(['Atrasado', 'Sem data real', 'Nubank', 'Adiantado']);
+    expect(splitByDay(g.done).map((d) => d.day)).toEqual(['2026-10-20', '2026-10-12', '2026-10-08', '2026-10-05']);
+  });
+
+  it('pendente ignora a data de pagamento', () => {
+    const [item] = build([tx('Estornado', '2026-10-25', 'PENDING', { actualDate: '2026-10-05' })]);
+    expect(movementDay(item)).toBe('2026-10-25');
+  });
+
+  it('no mesmo dia, a ordem não depende da ordem de chegada', () => {
+    const same = [tx('B', '2026-10-05', 'PAID'), tx('A', '2026-10-05', 'PAID'),
+      tx('x2', '2026-10-05', 'PAID', { description: 'C' }), tx('x1', '2026-10-05', 'PAID', { description: 'C' })];
+    const keys = (items: typeof same) => groupBySituation(build(items)).done.map((i) => i.key);
+    expect(keys(same)).toEqual(['payment:A', 'payment:B', 'payment:x1', 'payment:x2']);
+    expect(keys([...same].reverse())).toEqual(keys(same));
+  });
+});
+
+describe('actualDayKey', () => {
+  beforeAll(() => { vi.stubEnv('TZ', 'America/Sao_Paulo'); });
+  afterAll(() => { vi.unstubAllEnvs(); });
+
+  it('instante do clique vira o dia no fuso do usuário', () => {
+    // 01:30 UTC do dia 19 ainda é 22:30 do dia 18 no Brasil.
+    expect(actualDayKey('2026-03-19T01:30:12.345Z')).toBe('2026-03-18');
+    expect(actualDayKey('2026-03-18T15:00:00.000Z')).toBe('2026-03-18');
+  });
+
+  it('data pura não muda de dia', () => {
+    expect(actualDayKey('2026-03-18')).toBe('2026-03-18');
+    expect(actualDayKey('2026-03-18T00:00:00.000Z')).toBe('2026-03-18');
+    expect(actualDayKey('2026-03-18T12:00:00.000Z')).toBe('2026-03-18');
   });
 });
 

@@ -4,15 +4,11 @@ import { nowISO } from '../../shared/utils/date.utils';
 import { AccountsRepository } from './accounts.repository';
 import { Account } from './accounts.types';
 import { CreateAccountInput, UpdateAccountInput } from './accounts.schemas';
-import { CreditCardsRepository } from '../credit-cards/credit-cards.repository';
+import { canHoldReserve, isReserve, reservesHeldIn } from './reserve.utils';
+import { closedAccountError, isClosed } from './closed-account.utils';
 
 export class AccountsService {
-  constructor(
-    private readonly repo: AccountsRepository,
-    // Opcional: quando presente, impede desativar uma conta que paga a fatura
-    // de algum cartão ativo (U2) — a fatura sumiria de todos os fluxos.
-    private readonly cardsRepo?: Pick<CreditCardsRepository, 'findActive'>,
-  ) {}
+  constructor(private readonly repo: AccountsRepository) {}
 
   findAll(tenantId: string): Promise<Account[]> {
     return this.repo.findActive(tenantId);
@@ -20,6 +16,7 @@ export class AccountsService {
 
   async findById(id: string, tenantId: string): Promise<Account> {
     const account = await this.repo.findById(id, tenantId);
+    if (account && isClosed(account)) throw closedAccountError(account);
     if (!account || !account.active) {
       throw new AppError('Conta não encontrada', 404, 'account.notFound');
     }
@@ -28,13 +25,15 @@ export class AccountsService {
 
   async create(tenantId: string, input: CreateAccountInput): Promise<Account> {
     const now = nowISO();
+    const id = generateId();
+    const reserve = await this.resolveReserve(id, tenantId, input);
     // Sem validação de origem/destino aqui de propósito: uma regra
     // incompleta (enabled sem target) fica apenas inerte — createIncome/
     // receiveIncome no CashFlowService ignora regras sem target. A
     // validação de fato só entra em update(), quando o usuário configura a
     // regra pela tela de Contas com as duas contas já existentes.
     return this.repo.create({
-      id: generateId(),
+      id,
       tenantId,
       name: input.name,
       accountTypeId: input.accountTypeId ?? null,
@@ -47,6 +46,7 @@ export class AccountsService {
       invoiceTaxEnabled: input.invoiceTaxEnabled ?? false,
       invoiceTaxDefaultRateBps: input.invoiceTaxDefaultRateBps ?? null,
       invoiceTaxDueDay: input.invoiceTaxDueDay ?? 20,
+      ...reserve,
       createdAt: now,
       updatedAt: now,
     });
@@ -82,23 +82,56 @@ export class AccountsService {
         );
       }
     }
-    return this.repo.update(id, { ...input, updatedAt: nowISO() }, tenantId);
+    const reserve = await this.resolveReserve(id, tenantId, input, existing);
+    return this.repo.update(id, { ...input, ...reserve, updatedAt: nowISO() }, tenantId);
   }
 
-  async delete(id: string, tenantId: string): Promise<void> {
-    await this.findById(id, tenantId);
-    const payingCards = (await this.cardsRepo?.findActive(tenantId) ?? []).filter(
-      (c) => c.defaultPaymentAccountId === id,
-    );
-    if (payingCards.length > 0) {
-      const names = payingCards.map((c) => c.name).join(', ');
+  // Marca de reserva e "guardada em", já validados. Sem nenhum dos dois no
+  // pedido, não devolve nada: editar outro campo não mexe na reserva.
+  private async resolveReserve(
+    id: string,
+    tenantId: string,
+    input: Pick<UpdateAccountInput, 'isReserve' | 'heldInAccountId'>,
+    existing?: Account,
+  ): Promise<Pick<Account, 'isReserve' | 'heldInAccountId'>> {
+    if (input.isReserve === undefined && input.heldInAccountId === undefined) return {};
+    const reserve = input.isReserve ?? (existing ? isReserve(existing) : false);
+    if (!reserve) return { isReserve: false, heldInAccountId: null };
+
+    const accounts = await this.repo.findActive(tenantId);
+    if (!existing || !isReserve(existing)) {
+      this.assertHoldsNoReserve(accounts, id);
+      if (!accounts.some((a) => a.id !== id && !isReserve(a))) {
+        throw new AppError(
+          'Você precisa de pelo menos uma conta que não seja reserva.',
+          409,
+          'account.reserveNeedsAccount',
+        );
+      }
+    }
+
+    const heldInAccountId =
+      (input.heldInAccountId !== undefined ? input.heldInAccountId : existing?.heldInAccountId) ?? null;
+    // Buscar entre as ativas do próprio tenant já recusa conta inativa ou de outro usuário.
+    if (heldInAccountId && !canHoldReserve(accounts.find((a) => a.id === heldInAccountId), id)) {
       throw new AppError(
-        `Esta conta paga a fatura de: ${names}. Troque a conta pagadora desses cartões antes de desativá-la.`,
-        409,
-        'account.paysCreditCard',
-        { cards: names },
+        'A reserva só pode ser guardada em outra conta ativa que não seja reserva.',
+        400,
+        'account.reserveHolderInvalid',
       );
     }
-    await this.repo.update(id, { active: false, updatedAt: nowISO() }, tenantId);
+    return { isReserve: true, heldInAccountId };
+  }
+
+  private assertHoldsNoReserve(accounts: Account[], id: string): void {
+    const held = reservesHeldIn(accounts, id);
+    if (held.length === 0) return;
+    const names = held.map((a) => a.name).join(', ');
+    throw new AppError(
+      `Esta conta guarda: ${names}. Abra cada reserva em Configurações → Contas e troque o "Guardada em" antes de continuar.`,
+      409,
+      'account.holdsReservesCannotMark',
+      { reserves: names },
+    );
   }
 }

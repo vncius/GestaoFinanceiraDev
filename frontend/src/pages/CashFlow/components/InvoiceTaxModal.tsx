@@ -12,7 +12,11 @@ import { LoadingSpinner } from '../../../components/ui/LoadingSpinner';
 import { centsToFloat, floatToCents, formatCurrency } from '../../../utils/money';
 import { formatDate, toInputDate } from '../../../utils/date';
 import { competenceOfOriginId, formatRateBps } from '../../../utils/invoice-tax';
-import { sortByName } from '../../../utils/sort';
+import { ClosedAccountNote, LOCKED_FIELDSET } from '../../../components/ui/ClosedAccountNote';
+import { closedAmong } from '../../../utils/accounts';
+import { AccountOptions } from '../../../components/ui/AccountOptions';
+import { actualDayKey } from '../movements';
+import { isFutureDay, PaymentDateField } from '../../../components/movement/PaymentDateField';
 import { Field, INPUT } from './shared';
 
 export interface InvoiceTaxSave {
@@ -33,6 +37,7 @@ export function InvoiceTaxModal({
   paying,
   onSave,
   onPay,
+  onPaymentDate,
   onRevert,
 }: {
   open: boolean;
@@ -41,12 +46,15 @@ export function InvoiceTaxModal({
   accounts: Account[];
   saving: boolean;
   paying: boolean;
-  onSave: (data: InvoiceTaxSave) => void;
-  onPay: (amountPaid: number) => void;
+  // `paidOn` só vem quando o dia do pagamento também mudou.
+  onSave: (data: InvoiceTaxSave, paidOn?: string) => void;
+  onPay: (amountPaid: number, paidOn?: string) => void;
+  onPaymentDate: (paidOn: string) => void;
   onRevert: () => void;
 }) {
   const { t } = useTranslation('cashFlow');
-  const activeAccounts = sortByName(accounts.filter((a) => a.active));
+  const activeAccounts = accounts.filter((a) => a.active || a.id === expense?.sourceAccountId);
+  const closedAccount = closedAmong(accounts, expense?.sourceAccountId);
 
   const { data: detail, isLoading } = useQuery({
     queryKey: ['invoiceTax', expense?.id],
@@ -59,12 +67,15 @@ export function InvoiceTaxModal({
   const [accountId, setAccountId] = useState('');
   const [notes, setNotes] = useState('');
   const [amountPaid, setAmountPaid] = useState('');
+  const storedPaidOn = expense?.status === 'PAID' && expense.actualDate ? actualDayKey(expense.actualDate) : '';
+  const [paidOn, setPaidOn] = useState('');
   const [lastOpen, setLastOpen] = useState(false);
   if (open && expense && !lastOpen) {
     setDueDate(toInputDate(expense.expectedDate));
     setAccountId(expense.sourceAccountId ?? '');
     setNotes(expense.notes ?? '');
     setAmountPaid(String(centsToFloat(expense.amount)));
+    setPaidOn(storedPaidOn);
     setLastOpen(true);
   }
   if (!open && lastOpen) setLastOpen(false);
@@ -75,13 +86,23 @@ export function InvoiceTaxModal({
   const competence = competenceOfOriginId(expense.originId);
   const calculatedDiffers = !!detail && detail.calculatedTotal !== expense.amount;
 
+  const futurePaidOn = !!paidOn && isFutureDay(paidOn);
+
   function handleSave() {
-    if (!dueDate) return;
-    onSave({
+    if (!dueDate || !expense || futurePaidOn) return;
+    const data: InvoiceTaxSave = {
       expectedDate: new Date(dueDate).toISOString(),
       sourceAccountId: accountId || null,
       notes: notes || null,
-    });
+    };
+    const newPaidOn = paid && paidOn && paidOn !== storedPaidOn ? paidOn : undefined;
+    if (!newPaidOn) return onSave(data);
+    const onlyDate =
+      dueDate === toInputDate(expense.expectedDate) &&
+      accountId === (expense.sourceAccountId ?? '') &&
+      notes === (expense.notes ?? '');
+    if (onlyDate) onPaymentDate(newPaidOn);
+    else onSave(data, newPaidOn);
   }
 
   return (
@@ -92,7 +113,7 @@ export function InvoiceTaxModal({
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>{t('movementForm.cancel')}</Button>
-          {paid ? (
+          {closedAccount ? null : paid ? (
             <Button variant="secondary" icon={<RotateCcw size={14} />} loading={paying} onClick={onRevert}>
               {t('invoiceTax.revert')}
             </Button>
@@ -101,12 +122,17 @@ export function InvoiceTaxModal({
               variant="secondary"
               icon={<CheckCircle2 size={14} />}
               loading={paying}
-              onClick={() => onPay(floatToCents(parseFloat(amountPaid) || 0) || expense.amount)}
+              disabled={futurePaidOn}
+              onClick={() => {
+                const amount = floatToCents(parseFloat(amountPaid) || 0) || expense.amount;
+                if (paidOn) onPay(amount, paidOn);
+                else onPay(amount);
+              }}
             >
               {t('movementForm.markPaid')}
             </Button>
           )}
-          <Button loading={saving} onClick={handleSave} disabled={!dueDate}>{t('movementForm.save')}</Button>
+          <Button loading={saving} onClick={handleSave} disabled={!dueDate || futurePaidOn}>{t('movementForm.save')}</Button>
         </>
       }
     >
@@ -128,7 +154,7 @@ export function InvoiceTaxModal({
           </div>
           {paid && expense.actualDate && (
             <span className="shrink-0 rounded-full bg-green-50 dark:bg-green-900/30 px-2 py-0.5 text-xs font-semibold text-green-700 dark:text-green-400">
-              {t('invoiceTax.paidOn', { date: formatDate(expense.actualDate) })}
+              {t('invoiceTax.paidOn', { date: formatDate(actualDayKey(expense.actualDate)) })}
             </span>
           )}
         </div>
@@ -164,6 +190,9 @@ export function InvoiceTaxModal({
           )}
         </div>
 
+        {closedAccount && <ClosedAccountNote name={closedAccount.name} />}
+
+        <fieldset disabled={!!closedAccount} className={closedAccount ? LOCKED_FIELDSET : 'min-w-0'}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label={t('invoiceTax.dueDate')}>
             <DateInput className={INPUT} value={dueDate} onChange={setDueDate} required />
@@ -174,12 +203,15 @@ export function InvoiceTaxModal({
             </Field>
           )}
         </div>
+        </fieldset>
         {!paid && <p className="-mt-2 text-xs text-gray-500 dark:text-gray-400">{t('invoiceTax.amountPaidHint')}</p>}
+
+        {open && <PaymentDateField action="paid" settled={paid} value={paidOn} onChange={setPaidOn} />}
 
         {activeAccounts.length > 1 && (
           <Field label={t('movementForm.fields.accountOut')}>
-            <select className={INPUT} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-              {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            <select className={INPUT} value={accountId} disabled={!!closedAccount} onChange={(e) => setAccountId(e.target.value)}>
+              <AccountOptions accounts={activeAccounts} />
             </select>
           </Field>
         )}

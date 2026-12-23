@@ -38,6 +38,8 @@ export interface ReceiveIncomePayload {
   amountReceived?: number;
 }
 
+const DATED_PATH = { income: 'income', payment: 'payments', extra: 'extra-expenses' } as const;
+
 export interface DeleteScopeParams {
   scope: 'CURRENT' | 'CURRENT_AND_FUTURE';
   month: number;
@@ -52,6 +54,10 @@ export const CashFlowService = {
   // Despesa "Imposto a pagar" com as NFs que ela soma.
   getInvoiceTax: (id: string): Promise<InvoiceTaxDetail> =>
     api.get<InvoiceTaxDetail>(`/cash-flow/invoice-tax/${id}`).then((r) => r.data),
+
+  // Corrige só o dia do pagamento (AAAA-MM-DD) de algo já pago ou recebido.
+  setPaymentDate: (kind: keyof typeof DATED_PATH, id: string, actualDate: string): Promise<FinancialTransaction> =>
+    api.put<FinancialTransaction>(`/cash-flow/${DATED_PATH[kind]}/${id}/payment-date`, { actualDate }).then((r) => r.data),
 
   // Income
   createIncome: (accountId: string, payload: CreateIncomePayload): Promise<FinancialTransaction> =>

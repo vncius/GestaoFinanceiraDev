@@ -9,7 +9,18 @@
     "projectedOnDate": "Saldo previsto em {{date}}",
     "projectedLine": "Previsto para {{date}}:",
     "projectedTooltip": "Saldo de hoje mais o que ainda falta receber, menos o que ainda falta pagar neste mês.",
-    "projectionRange": "Inclui tudo o que está previsto de {{from}} a {{to}}."
+    "projectionRange": "Inclui tudo o que está previsto de {{from}} a {{to}}.",
+    "free": {
+      "today": "Livre hoje",
+      "onDate": "Livre em {{date}}",
+      "projectedOnDate": "Livre previsto em {{date}}",
+      "projectedTooltip": "Livre de hoje mais o que ainda falta receber, menos o que ainda falta pagar e guardar neste mês."
+    },
+    "reserved": "Reservado",
+    "total": "Total",
+    "inBank": "No banco",
+    "accountSplit": "No banco {{bank}} · reservado {{reserved}}",
+    "negativeFree": "O livre de {{account}} está negativo: {{amount}}. Para cobrir, retire de uma reserva ou transfira de outra conta."
   },
   "month": {
     "title": "{{monthYear}}",
@@ -17,12 +28,19 @@
     "expenses": "Saiu",
     "result": "Sobrou",
     "resultNegative": "Faltou",
-    "betweenAccounts": "Movimentado entre suas contas: {{amount}} (não conta como entrada nem saída)"
+    "betweenAccounts": "Movimentado entre suas contas: {{amount}} (não conta como entrada nem saída)",
+    "reserves": {
+      "saved": "Guardado em reservas: {{amount}} (não conta como saída)",
+      "withdrawn": "Retirado das reservas: {{amount}} (não conta como entrada)",
+      "paid": "Do que saiu, {{amount}} foi pago direto das reservas",
+      "received": "Do que entrou, {{amount}} foi direto para as reservas"
+    }
   },
   "pending": {
     "title": "Ainda em {{monthYear}}",
     "toReceive": "A receber",
     "toPay": "A pagar",
+    "toSave": "Falta guardar",
     "count_zero": "nenhum item",
     "count_one": "{{count}} item",
     "count_other": "{{count}} itens"
@@ -31,6 +49,8 @@
     "title": "Atrasados e próximos 15 dias",
     "empty": "Nada atrasado nem vencendo nos próximos 15 dias",
     "overdue": "Atrasado desde {{date}}",
+    "saving": "Guardar: {{name}}",
+    "fromTo": "{{from}} → {{to}}",
     "seeAll": "Ver movimentações",
     "seeAllCount": "Ver todos os {{count}}",
     "goToCashFlow": "Ir para as movimentações deste mês"
@@ -50,10 +70,18 @@
     "extraExpenses": "Gastos fora do comum",
     "creditCardInvoices": "Faturas de cartão",
     "betweenAccounts": "Entre suas contas",
+    "advanceIncome": "Recebido adiantado de outros meses",
+    "advanceExpenses": "Pago adiantado de outros meses",
+    "advanceBetweenAccounts": "Adiantado entre suas contas",
+    "adjustments": "Saldo atualizado (ajustes)",
     "projectedBalance": "Previsto no fim do mês",
     "balancesTitle": "Saldo de cada conta hoje",
     "total": "Total",
-    "incomeByCategory": "Entradas por categoria"
+    "incomeByCategory": "Entradas por categoria",
+    "free": {
+      "initialBalance": "Livre no início do mês",
+      "projectedBalance": "Livre previsto no fim do mês"
+    }
   },
   "evolutionChart": {
     "title": "Evolução dos Últimos Meses",
@@ -62,5 +90,9 @@
     "incomeTooltip": "Entradas: {{amount}}",
     "expensesTooltip": "Saídas: {{amount}}",
     "resultTooltip": "Resultado: {{amount}}"
+  },
+  "reserves": {
+    "title": "Reservas hoje",
+    "open": "Ver movimentações de {{name}}"
   }
 }

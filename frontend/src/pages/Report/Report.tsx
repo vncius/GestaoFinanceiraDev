@@ -8,10 +8,10 @@ import { PageLoading } from '../../components/ui/LoadingSpinner';
 import { BarChart } from '../../components/charts/BarChart';
 import { DonutChart } from '../../components/charts/DonutChart';
 import { useMonth } from '../../contexts/MonthContext';
-import { formatCurrency } from '../../utils/money';
+import { formatCurrency, formatSigned } from '../../utils/money';
 import { formatDate, formatMonthYear, formatMonthYearShort } from '../../utils/date';
 import { summarizeMonth } from '../../utils/month-summary';
-import { CategoryBreakdownItem, StatementLine } from '../../types';
+import { CategoryBreakdownItem, StatementAccount, StatementLine } from '../../types';
 
 const TOP_SLICES = 8;
 
@@ -109,6 +109,49 @@ function LinesTable({ lines, income }: { lines: StatementLine[]; income: boolean
   );
 }
 
+// Com reservas, separa o livre do reservado; sem elas, a lista simples de sempre.
+function BalancesTable({ accounts }: { accounts: StatementAccount[] }) {
+  const { t } = useTranslation('report');
+  const regular = accounts.filter((a) => !a.isReserve);
+  const reserves = accounts.filter((a) => a.isReserve);
+  const split = regular.length > 0 && reserves.length > 0;
+  const row = (a: StatementAccount) => (
+    <tr key={a.id}>
+      <td className="py-1 pr-2 text-gray-800">
+        {a.name}
+        {split && a.isReserve && (
+          <span className="text-gray-400">
+            {' · '}
+            {a.heldInAccountName ? t('reserves.heldIn', { ns: 'common', account: a.heldInAccountName }) : t('reserves.outside', { ns: 'common' })}
+          </span>
+        )}
+      </td>
+      <td className="py-1 pr-2 text-right text-gray-600">{formatCurrency(a.initialBalance)}</td>
+      <td className="py-1 text-right font-medium text-gray-900">{formatCurrency(a.balance)}</td>
+    </tr>
+  );
+  const total = (label: string, items: StatementAccount[]) => (
+    <tr className="font-bold">
+      <td className="py-1 pr-2">{label}</td>
+      <td className="py-1 pr-2 text-right">{formatCurrency(items.reduce((sum, a) => sum + a.initialBalance, 0))}</td>
+      <td className="py-1 text-right">{formatCurrency(items.reduce((sum, a) => sum + a.balance, 0))}</td>
+    </tr>
+  );
+  return (
+    <DataTable head={[t('col.account'), t('balances.initial'), t('balances.final')]} rightFrom={1}>
+      {split ? (
+        <>
+          {regular.map(row)}
+          {total(t('balances.free'), regular)}
+          {reserves.map(row)}
+          {total(t('balances.reserved'), reserves)}
+          {total(t('total'), accounts)}
+        </>
+      ) : accounts.map(row)}
+    </DataTable>
+  );
+}
+
 export default function Report() {
   const { t, i18n } = useTranslation('report');
   const { month: currentMonth, year: currentYear } = useMonth();
@@ -131,6 +174,12 @@ export default function Report() {
   const { summary: s, accounts, scope } = data;
   const v = summarizeMonth(s);
   const monthYear = formatMonthYear(month, year);
+  // Com sinal, como no Excel: guardar e o que foi direto para a reserva são −.
+  const reserveRows = [
+    { key: 'reserveTransfers', expected: v.expectedReserveTransfers, realized: v.reserveTransfers },
+    { key: 'reserveExpenses', expected: v.expectedReserveExpenses, realized: v.reserveExpenses },
+    { key: 'reserveIncome', expected: -v.expectedReserveIncome, realized: -v.reserveIncome },
+  ].filter((r) => r.expected !== 0 || r.realized !== 0);
   const expenseSlices = (() => {
     const items = data.categories.expenses.filter((c) => c.amount > 0);
     const top = items.slice(0, TOP_SLICES).map((c) => ({ label: c.categoryId === null ? t('uncategorized') : c.categoryName, value: c.amount }));
@@ -191,7 +240,7 @@ export default function Report() {
             </thead>
             <tbody className="[&>tr]:border-b [&>tr]:border-gray-100">
               <tr>
-                <td className="py-1 text-gray-600">{t('summary.initialBalance')}</td>
+                <td className="py-1 text-gray-600">{t(data.showsFree ? 'summary.freeInitial' : 'summary.initialBalance')}</td>
                 <td className="py-1 text-right" />
                 <td className="py-1 text-right text-gray-900">{formatCurrency(v.initialBalance)}</td>
               </tr>
@@ -212,8 +261,24 @@ export default function Report() {
                   <td className="py-1 text-right text-gray-900">{formatCurrency(v.betweenAccounts)}</td>
                 </tr>
               )}
+              {reserveRows.map((r) => (
+                <tr key={r.key}>
+                  <td className="py-1 text-gray-600">{t(`summary.${r.key}`)}</td>
+                  <td className="py-1 text-right text-gray-500">{formatCurrency(r.expected)}</td>
+                  <td className="py-1 text-right text-gray-900">{formatCurrency(r.realized)}</td>
+                </tr>
+              ))}
+              {(['advanceIncome', 'advanceExpenses', 'advanceBetweenAccounts', 'advanceReserveTransfers', 'adjustments'] as const)
+                .filter((key) => v[key] !== 0)
+                .map((key) => (
+                  <tr key={key}>
+                    <td className="py-1 text-gray-600">{t(`summary.${key}`)}</td>
+                    <td className="py-1 text-right" />
+                    <td className="py-1 text-right text-gray-900">{formatCurrency(v[key])}</td>
+                  </tr>
+                ))}
               <tr className="font-bold">
-                <td className="py-1 text-gray-800">{t('summary.finalBalance')}</td>
+                <td className="py-1 text-gray-800">{t(data.showsFree ? 'summary.freeFinal' : 'summary.finalBalance')}</td>
                 <td className="py-1 text-right">{formatCurrency(v.projectedBalance)}</td>
                 <td className="py-1 text-right">{formatCurrency(v.balance)}</td>
               </tr>
@@ -226,15 +291,7 @@ export default function Report() {
         </Section>
 
         <Section title={t('balances.sectionTitle')}>
-          <DataTable head={[t('col.account'), t('balances.initial'), t('balances.final')]} rightFrom={1}>
-            {accounts.map((a) => (
-              <tr key={a.id}>
-                <td className="py-1 pr-2 text-gray-800">{a.name}</td>
-                <td className="py-1 pr-2 text-right text-gray-600">{formatCurrency(a.initialBalance)}</td>
-                <td className="py-1 text-right font-medium text-gray-900">{formatCurrency(a.balance)}</td>
-              </tr>
-            ))}
-          </DataTable>
+          <BalancesTable accounts={accounts} />
         </Section>
 
         <div className="grid grid-cols-1 gap-4 break-inside-avoid">
@@ -295,7 +352,7 @@ export default function Report() {
               {data.transfers.map((tr) => (
                 <tr key={tr.id}>
                   <td className="py-1 pr-2 whitespace-nowrap text-gray-600">{formatDate(tr.date)}</td>
-                  <td className="py-1 pr-2 text-gray-800">{tr.description}{tr.autoReserve && <span className="text-gray-400"> · {t('transfers.autoReserve')}</span>}</td>
+                  <td className="py-1 pr-2 text-gray-800">{tr.reserveMove ? `${t(`transfers.${tr.reserveMove.kind}`, { name: tr.reserveMove.reserveName })} (${tr.description})` : tr.description}{tr.autoReserve && <span className="text-gray-400"> · {t('transfers.autoReserve')}</span>}</td>
                   <td className="py-1 pr-2 text-gray-600">{tr.fromAccountName}</td>
                   <td className="py-1 pr-2 text-gray-600">{tr.toAccountName}</td>
                   <td className="py-1 pr-2 text-gray-600">{t(tr.settled ? 'status.done' : 'status.scheduled')}</td>
@@ -305,6 +362,26 @@ export default function Report() {
             </DataTable>
           )}
         </Section>
+
+        {/* Só quando houver: a soma explica o que mudou o saldo das reservas além das transferências. */}
+        {data.adjustments.length > 0 && (
+          <Section title={t('sections.adjustments')}>
+            <DataTable head={[t('col.date'), t('col.account'), t('adjustments.reason'), t('col.amount')]} rightFrom={3}>
+              {data.adjustments.map((a) => (
+                <tr key={a.id}>
+                  <td className="py-1 pr-2 whitespace-nowrap text-gray-600">{formatDate(a.date)}</td>
+                  <td className="py-1 pr-2 text-gray-800">{a.accountName}</td>
+                  <td className="py-1 pr-2 text-gray-600">{a.reason ?? ''}</td>
+                  <td className="py-1 text-right text-gray-900 whitespace-nowrap">{formatSigned(a.amount)}</td>
+                </tr>
+              ))}
+            </DataTable>
+            <div className="flex justify-between text-sm font-bold border-t border-gray-400 pt-1">
+              <span>{t('adjustments.total')}</span>
+              <span>{formatSigned(data.adjustments.reduce((sum, a) => sum + a.amount, 0))}</span>
+            </div>
+          </Section>
+        )}
 
         <div className="grid grid-cols-2 gap-6 print:gap-4">
           <Section title={t('category.incomeByCategory')}>

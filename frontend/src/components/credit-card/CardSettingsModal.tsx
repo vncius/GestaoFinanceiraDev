@@ -10,6 +10,7 @@ import { centsToFloat, floatToCents } from '../../utils/money';
 import { useDialog } from '../../contexts/DialogContext';
 import { getMissingFields, missingFieldsMessage } from '../../utils/validation';
 import { sortByName } from '../../utils/sort';
+import { regularAccounts } from '../../utils/accounts';
 
 // Cadastro/edição de cartão — usado em Configurações → Cartões e na própria
 // tela de Cartões (U13 do plano de UX).
@@ -56,7 +57,7 @@ export function CardSettingsModal({
   defaultAccountId?: string | null;
 }) {
   const { t } = useTranslation('settings');
-  const activeAccounts = sortByName(accounts.filter((a) => a.active));
+  const activeAccounts = sortByName(regularAccounts(accounts.filter((a) => a.active), item?.defaultPaymentAccountId));
   const mainAccountId =
     activeAccounts.find((a) => a.id === defaultAccountId)?.id ?? activeAccounts[0]?.id ?? '';
 

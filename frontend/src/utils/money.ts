@@ -8,6 +8,11 @@ export function formatCurrency(cents: number): string {
   return BRL.format(cents / 100);
 }
 
+// "+ R$ 10,00" / "− R$ 10,00"; zero sem sinal.
+export function formatSigned(cents: number): string {
+  return `${cents > 0 ? '+ ' : cents < 0 ? '− ' : ''}${formatCurrency(Math.abs(cents))}`;
+}
+
 export function centsToFloat(cents: number): number {
   return cents / 100;
 }

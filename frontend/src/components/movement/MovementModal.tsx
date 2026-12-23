@@ -15,7 +15,12 @@ import i18n from '../../i18n';
 import { useDialog } from '../../contexts/DialogContext';
 import { getMissingFields, missingFieldsMessage } from '../../utils/validation';
 import { sortByName } from '../../utils/sort';
+import { closedAmong, regularAccounts } from '../../utils/accounts';
+import { ClosedAccountNote } from '../ui/ClosedAccountNote';
+import { AccountOptions } from '../ui/AccountOptions';
 import { competenceOfIssueDate } from '../../utils/invoice-tax';
+import { actualDayKey } from '../../pages/CashFlow/movements';
+import { isFutureDay, PaymentDateField } from './PaymentDateField';
 
 // Formulário único de lançamento (U12 do plano de UX): Entrada ou Saída com
 // os campos essenciais à vista; repetição, "fora do comum", conta e
@@ -25,8 +30,8 @@ import { competenceOfIssueDate } from '../../utils/invoice-tax';
 export type MovementFormKind = 'income' | 'payment' | 'extra';
 
 export type MovementSubmit =
-  | { kind: 'income'; payload: CreateIncomePayload; settleNow: boolean }
-  | { kind: 'payment' | 'extra'; payload: CreateTransactionPayload; settleNow: boolean }
+  | { kind: 'income'; payload: CreateIncomePayload; settleNow: boolean; paidOn?: string }
+  | { kind: 'payment' | 'extra'; payload: CreateTransactionPayload; settleNow: boolean; paidOn?: string }
   // Compra no cartão pelo mesmo formulário (U18): vira lançamento do cartão.
   | { kind: 'card'; cardId: string; payload: CreateCardEntryPayload };
 
@@ -84,6 +89,7 @@ export function MovementModal({
   saving,
   onSubmit,
   onSettle,
+  onPaymentDate,
   onDelete,
   onTransfer,
   accountProminent = false,
@@ -102,7 +108,10 @@ export function MovementModal({
   year: number;
   saving: boolean;
   onSubmit: (data: MovementSubmit) => void;
-  onSettle?: (kind: MovementFormKind, tx: FinancialTransaction) => void;
+  // `paidOn` (AAAA-MM-DD) só vem quando outro dia foi informado.
+  onSettle?: (kind: MovementFormKind, tx: FinancialTransaction, paidOn?: string) => void;
+  // Correção só do dia do pagamento, sem mudar mais nada no lançamento.
+  onPaymentDate?: (kind: MovementFormKind, tx: FinancialTransaction, paidOn: string) => void;
   onDelete?: (kind: MovementFormKind, tx: FinancialTransaction) => void;
   // Criação com mais de uma conta: atalho para transferência entre contas.
   onTransfer?: () => void;
@@ -115,7 +124,17 @@ export function MovementModal({
   const { t } = useTranslation('cashFlow');
   const { alert } = useDialog();
   const isEdit = !!item;
-  const activeAccounts = sortByName(accounts.filter((a) => a.active));
+  // A conta do próprio lançamento continua na lista mesmo já encerrada.
+  const ownAccountId = item && (item.kind === 'income' ? item.tx.targetAccountId : item.tx.sourceAccountId);
+  const activeAccounts = sortByName(accounts.filter((a) => a.active || a.id === ownAccountId));
+  // Gasto pode sair de uma reserva; entrada só vai para conta comum (a que já
+  // está numa reserva continua nela ao editar).
+  const accountsFor = (direction: 'in' | 'out') =>
+    direction === 'out' ? activeAccounts : regularAccounts(activeAccounts, item?.tx.targetAccountId);
+  const defaultAccountFor = (direction: 'in' | 'out', preferred: string | null) => {
+    const options = accountsFor(direction);
+    return (options.find((a) => a.id === preferred) ?? regularAccounts(options)[0] ?? options[0])?.id ?? preferred ?? '';
+  };
 
   const categoriesFor = (direction: 'in' | 'out') =>
     sortByName(categories.filter((c) => c.type === (direction === 'in' ? 'INCOME' : 'EXPENSE')));
@@ -133,7 +152,7 @@ export function MovementModal({
       categoryId: tx?.categoryId ?? categoriesFor(direction)[0]?.id ?? '',
       settleNow: false,
       recurrence: tx?.recurrence ?? 'UNIQUE',
-      accountId: (direction === 'in' ? tx?.targetAccountId : tx?.sourceAccountId) ?? defaultAccountId ?? activeAccounts[0]?.id ?? '',
+      accountId: (direction === 'in' ? tx?.targetAccountId : tx?.sourceAccountId) ?? defaultAccountFor(direction, defaultAccountId),
       notes: tx?.notes ?? '',
       payWith: PAY_WITH_ACCOUNT,
       installments: '1',
@@ -148,9 +167,16 @@ export function MovementModal({
   const [form, setForm] = useState<FormState>(init);
   const [moreOpen, setMoreOpen] = useState(false);
   const [lastOpen, setLastOpen] = useState(false);
+  // Como o formulário abriu: diz se algo além do dia do pagamento mudou.
+  const [initial, setInitial] = useState<FormState>(form);
+  const settled = !!item && (item.tx.status === 'PAID' || item.tx.status === 'RECEIVED');
+  const storedPaidOn = settled && item!.tx.actualDate ? actualDayKey(item!.tx.actualDate) : '';
+  const [paidOn, setPaidOn] = useState(storedPaidOn);
   if (open && !lastOpen) {
     const next = init();
     setForm(next);
+    setInitial(next);
+    setPaidOn(storedPaidOn);
     // Edição com algo fora do padrão já abre "Mais opções", para não esconder
     // o que o lançamento tem.
     setMoreOpen(
@@ -212,6 +238,7 @@ export function MovementModal({
       direction,
       extra: direction === 'in' ? false : f.extra,
       categoryId: categoriesFor(direction)[0]?.id ?? '',
+      accountId: defaultAccountFor(direction, f.accountId),
     }));
   }
 
@@ -231,6 +258,15 @@ export function MovementModal({
         : []),
     ]);
     if (missing.length > 0) { await alert(missingFieldsMessage(missing)); return; }
+
+    // Dia informado para o pagamento: ao criar já pago, ou corrigindo o gravado.
+    const newPaidOn = (form.settleNow || settled) && paidOn && paidOn !== storedPaidOn ? paidOn : undefined;
+    if (newPaidOn && isFutureDay(newPaidOn)) { await alert(t('paymentDate.future', { ns: 'common' })); return; }
+    if (settled && newPaidOn && onPaymentDate && JSON.stringify(form) === JSON.stringify(initial)) {
+      onPaymentDate(item!.kind, item!.tx, newPaidOn);
+      onClose();
+      return;
+    }
 
     if (payingWithCard) {
       const count = Math.max(1, parseInt(form.installments) || 1);
@@ -268,9 +304,9 @@ export function MovementModal({
         : hadInvoice
         ? { taxRateBps: null, issueDate: null }
         : {};
-      onSubmit({ kind, payload: { ...base, targetAccountId: accountId, ...invoiceFields }, settleNow: form.settleNow });
+      onSubmit({ kind, payload: { ...base, targetAccountId: accountId, ...invoiceFields }, settleNow: form.settleNow, paidOn: newPaidOn });
     } else {
-      onSubmit({ kind, payload: { ...base, sourceAccountId: accountId }, settleNow: form.settleNow });
+      onSubmit({ kind, payload: { ...base, sourceAccountId: accountId }, settleNow: form.settleNow, paidOn: newPaidOn });
     }
   }
 
@@ -287,15 +323,18 @@ export function MovementModal({
   // observações mudam até desmarcar o pagamento do imposto.
   const invoiceLocked = isEdit && item!.kind === 'income' && !!item!.tx.invoiceTaxPaid;
   const lockedMonth = invoiceLocked && item!.tx.issueDate ? competenceOfIssueDate(item!.tx.issueDate) : '';
+  // Conta encerrada: valor, data e conta não mudam, para o saldo seguir zero.
+  const closedAccount = closedAmong(accounts, ownAccountId);
   const lockable = (node: React.ReactNode) =>
-    invoiceLocked ? <fieldset disabled className="min-w-0 border-0 p-0 m-0 space-y-4 opacity-60">{node}</fieldset> : node;
-  const canDelete = !invoiceLocked && isEdit && (item!.tx.status === 'PENDING' || item!.tx.status === 'PAID' || item!.tx.status === 'RECEIVED') && !!onDelete;
+    invoiceLocked || closedAccount ? <fieldset disabled className="min-w-0 border-0 p-0 m-0 space-y-4 opacity-60">{node}</fieldset> : node;
+  const canDelete = !invoiceLocked && !closedAccount && isEdit && (item!.tx.status === 'PENDING' || item!.tx.status === 'PAID' || item!.tx.status === 'RECEIVED') && !!onDelete;
   const isIn = form.direction === 'in';
 
+  const accountOptions = accountsFor(form.direction);
   const accountField = (
     <Field label={isIn ? t('movementForm.fields.accountIn') : t('movementForm.fields.accountOut')}>
       <select className={INPUT} value={form.accountId} onChange={(e) => setForm((f) => ({ ...f, accountId: e.target.value }))}>
-        {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        <AccountOptions accounts={accountOptions} />
       </select>
     </Field>
   );
@@ -355,7 +394,11 @@ export function MovementModal({
             <Button
               variant="secondary"
               icon={<CheckCircle2 size={14} />}
-              onClick={() => { onSettle!(item!.kind, item!.tx); onClose(); }}
+              onClick={() => {
+                if (paidOn && isFutureDay(paidOn)) { void alert(t('paymentDate.future', { ns: 'common' })); return; }
+                onSettle!(item!.kind, item!.tx, paidOn || undefined);
+                onClose();
+              }}
             >
               {isIn ? t('movementForm.markReceived') : t('movementForm.markPaid')}
             </Button>
@@ -383,7 +426,7 @@ export function MovementModal({
           />
         </Field>
 
-        {invoiceLocked && (
+        {closedAccount ? <ClosedAccountNote name={closedAccount.name} /> : invoiceLocked && (
           <p className="flex items-start gap-2 rounded-lg bg-amber-50 dark:bg-amber-900/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
             <Lock size={14} className="mt-0.5 shrink-0" aria-hidden />
             {t('invoiceTax.invoiceLocked', { month: lockedMonth })}
@@ -470,7 +513,7 @@ export function MovementModal({
           <p className="text-xs text-gray-500 dark:text-gray-400">{t('movementForm.cardHint')}</p>
         )}
 
-        {activeAccounts.length > 1 && accountProminent && !payingWithCard && lockable(accountField)}
+        {accountOptions.length > 1 && accountProminent && !payingWithCard && lockable(accountField)}
 
         {canSplit && (
           <div className="space-y-2">
@@ -513,6 +556,10 @@ export function MovementModal({
           </div>
         )}
 
+        {isEdit && open && (canSettle || settled) && (
+          <PaymentDateField action={isIn ? 'received' : 'paid'} settled={settled} value={paidOn} onChange={setPaidOn} />
+        )}
+
         {!isEdit && !payingWithCard && (
           <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200 cursor-pointer">
             <input
@@ -523,6 +570,10 @@ export function MovementModal({
             />
             {t(`movementForm.fields.${splitOn ? 'splitSettled' : 'settled'}${isIn ? 'In' : 'Out'}`)}
           </label>
+        )}
+
+        {!isEdit && !payingWithCard && form.settleNow && open && (
+          <PaymentDateField action={isIn ? 'received' : 'paid'} settled={false} value={paidOn} onChange={setPaidOn} />
         )}
 
         {isIn && accountEmitsInvoice && lockable(invoiceToggle)}
@@ -573,7 +624,7 @@ export function MovementModal({
 
             {isIn && !accountEmitsInvoice && lockable(invoiceToggle)}
 
-            {activeAccounts.length > 1 && !accountProminent && !payingWithCard && lockable(accountField)}
+            {accountOptions.length > 1 && !accountProminent && !payingWithCard && lockable(accountField)}
 
             <Field label={t('movementForm.fields.notes')}>
               <textarea className={INPUT} rows={2} value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />

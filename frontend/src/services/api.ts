@@ -11,6 +11,9 @@ export const api = axios.create({
     // Exigido pelo backend em toda requisição que altera dados (proteção
     // CSRF — ver backend/src/shared/middlewares/csrf.middleware.ts).
     'X-Requested-With': 'XMLHttpRequest',
+    // Fuso do usuário: o servidor usa para validar o dia do pagamento e para
+    // datar o relatório.
+    'X-Time-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone,
   },
 });
 

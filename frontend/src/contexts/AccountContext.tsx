@@ -2,8 +2,9 @@ import { createContext, useContext, useEffect, useState, ReactNode } from 'react
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AccountsService } from '../services/accounts.service';
 import { SettingsService } from '../services/settings.service';
-import { Account } from '../types';
+import { Account, InactiveAccount } from '../types';
 import { useAuth } from './AuthContext';
+import { isClosedAccount, regularAccounts } from '../utils/accounts';
 
 interface AccountContextValue {
   // Última conta específica escolhida — sempre preenchida quando há contas.
@@ -11,13 +12,17 @@ interface AccountContextValue {
   accountId: string | null;
   setAccountId: (id: string) => void;
   // "Todas as contas" (D4 do plano de UX): escolha de visualização, não
-  // configuração. Só tem efeito com mais de uma conta ativa.
+  // configuração. Só tem efeito com mais de uma conta (a encerrada conta: o
+  // histórico dela só aparece no consolidado).
   viewAll: boolean;
   setViewAll: (value: boolean) => void;
   // Escopo para telas que aceitam consolidado (Dashboard, Relatório):
   // null = todas as contas.
   scopeAccountId: string | null;
+  // Todas as ativas, inclusive as reservas (utils/accounts.ts separa).
   accounts: Account[];
+  // Encerradas e desativadas: nunca selecionáveis, só para o histórico.
+  inactiveAccounts: InactiveAccount[];
   activeAccount: Account | null;
 }
 
@@ -34,6 +39,13 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const { data: accounts = [] } = useQuery({
     queryKey: ['accounts'],
     queryFn: AccountsService.findAll,
+    enabled: !!user && !user.consentRequired,
+    staleTime: 30_000,
+  });
+
+  const { data: inactiveAccounts = [] } = useQuery({
+    queryKey: ['accounts', 'inactive'],
+    queryFn: AccountsService.findInactive,
     enabled: !!user && !user.consentRequired,
     staleTime: 30_000,
   });
@@ -59,11 +71,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }, [tenantId]);
 
   // Garante que a seleção aponta para uma conta que existe (ex.: primeiro
-  // acesso sem nada salvo, ou a conta salva foi desativada/excluída).
+  // acesso sem nada salvo, ou a conta salva foi desativada/excluída). Reserva
+  // não é selecionável; sem nenhuma conta comum, vale a primeira que houver.
   useEffect(() => {
-    if (accounts.length === 0) return;
-    if (accountId && accounts.some((a) => a.id === accountId)) return;
-    setAccountId(accounts[0].id);
+    const regular = regularAccounts(accounts);
+    const selectable = regular.length > 0 ? regular : accounts;
+    if (selectable.length === 0) return;
+    if (accountId && selectable.some((a) => a.id === accountId)) return;
+    setAccountId(selectable[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accounts, accountId]);
 
@@ -86,12 +101,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }
 
   const viewAll = storedViewAll ?? settings?.dashboardScope !== 'ACCOUNT';
-  const scopeAccountId = viewAll && accounts.length > 1 ? null : accountId;
+  const scopeAccountId = viewAll && (accounts.length > 1 || inactiveAccounts.some(isClosedAccount)) ? null : accountId;
   const activeAccount = accounts.find((a) => a.id === accountId) ?? null;
 
   return (
     <AccountContext.Provider
-      value={{ accountId, setAccountId, viewAll, setViewAll, scopeAccountId, accounts, activeAccount }}
+      value={{ accountId, setAccountId, viewAll, setViewAll, scopeAccountId, accounts, inactiveAccounts, activeAccount }}
     >
       {children}
     </AccountContext.Provider>

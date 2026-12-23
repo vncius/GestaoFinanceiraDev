@@ -674,6 +674,47 @@ describe('CreditCardsService — invoice payment (PAYMENT entry)', () => {
   });
 });
 
+describe('CreditCardsService — data do pagamento da fatura', () => {
+  async function seedInvoice() {
+    const ctx = buildService();
+    const category = await seedCategory(ctx.categoriesRepo);
+    const card = await seedCard(ctx.cardsRepo, { closingDay: 10 });
+    await ctx.service.createEntry(card.id, TENANT_ID, {
+      description: 'Compra', expenseCategoryId: category.id, totalAmount: 10000,
+      purchaseDate: '2026-03-05', entryType: CardEntryType.CASH,
+    });
+    const invoice = (await ctx.invoicesRepo.findByCardId(TENANT_ID, card.id))[0];
+    const payments = () => ctx.transactionsRepo.items.filter((t) => t.type === TransactionType.CREDIT_CARD_PAYMENT);
+    return { ctx, card, invoice, payments };
+  }
+
+  it('grava só actualDate: a fatura continua no mês dela', async () => {
+    const { ctx, card, invoice, payments } = await seedInvoice();
+    const paid = await ctx.service.payInvoice(card.id, invoice.id, TENANT_ID, { actualDate: '2026-01-07' });
+    expect(paid).toMatchObject({ paymentDate: invoice.dueDate, month: invoice.month });
+    expect(payments()[0]).toMatchObject({ expectedDate: invoice.dueDate, actualDate: '2026-01-07T12:00:00.000Z' });
+
+    await ctx.service.setPaymentDate(card.id, invoice.id, TENANT_ID, '2026-02-09');
+    expect(payments()[0]).toMatchObject({ expectedDate: invoice.dueDate, actualDate: '2026-02-09T12:00:00.000Z' });
+
+    // Desmarcar estorna a transação; pagar de novo não herda a data antiga.
+    await ctx.service.revertInvoice(card.id, invoice.id, TENANT_ID);
+    await ctx.service.payInvoice(card.id, invoice.id, TENANT_ID, {});
+    const current = payments().filter((t) => t.status === TransactionStatus.PAID);
+    expect(current).toHaveLength(1);
+    expect(current[0].actualDate).not.toBe('2026-02-09T12:00:00.000Z');
+  });
+
+  it('recusa data futura e correção de fatura aberta', async () => {
+    const { ctx, card, invoice, payments } = await seedInvoice();
+    await expect(ctx.service.payInvoice(card.id, invoice.id, TENANT_ID, { actualDate: '2999-01-01' }))
+      .rejects.toMatchObject({ code: 'transaction.paymentDateInFuture' });
+    await expect(ctx.service.setPaymentDate(card.id, invoice.id, TENANT_ID, '2026-01-07'))
+      .rejects.toMatchObject({ code: 'transaction.notSettledCannotDate' });
+    expect(payments()).toHaveLength(0);
+  });
+});
+
 describe('CreditCardsService — getMonthItems', () => {
   let ctx: ReturnType<typeof buildService>;
   let category: Category;

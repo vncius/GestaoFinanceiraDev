@@ -75,7 +75,7 @@ async function main() {
   const entriesRepo = new CreditCardEntriesMongoRepository();
   const installmentsRepo = new CreditCardInstallmentsMongoRepository();
   const invoicesRepo = new CreditCardInvoicesMongoRepository();
-  const accounts = new AccountsService(accountsRepo, cardsRepo);
+  const accounts = new AccountsService(accountsRepo);
   const categories = new CategoriesService(categoriesRepo);
   const bootstrap = new TenantBootstrapService(new AccountTypesService(accountTypesRepo), accounts, categories);
   const transfers = new TransfersService(transactionsRepo, accountsRepo);

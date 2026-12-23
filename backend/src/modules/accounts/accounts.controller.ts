@@ -1,9 +1,23 @@
 import { Request, Response } from 'express';
 import { AccountsService } from './accounts.service';
-import { createAccountSchema, updateAccountSchema } from './accounts.schemas';
+import { AccountClosingService } from './account-closing.service';
+import { BalanceUpdatesService } from './balance-updates.service';
+import {
+  balanceUpdatePreviewQuerySchema,
+  balanceUpdateSchema,
+  createAccountSchema,
+  updateAccountSchema,
+} from './accounts.schemas';
+import { resolveTimeZone, TIME_ZONE_HEADER } from '../../shared/utils/user-day.utils';
+
+const timeZoneOf = (req: Request): string => resolveTimeZone(req.get(TIME_ZONE_HEADER));
 
 export class AccountsController {
-  constructor(private readonly service: AccountsService) {}
+  constructor(
+    private readonly service: AccountsService,
+    private readonly closingService: AccountClosingService,
+    private readonly balanceUpdates: BalanceUpdatesService,
+  ) {}
 
   async findAll(req: Request, res: Response): Promise<void> {
     const accounts = await this.service.findAll(req.tenantId);
@@ -27,8 +41,46 @@ export class AccountsController {
     res.json(account);
   }
 
-  async delete(req: Request, res: Response): Promise<void> {
-    await this.service.delete(req.params.id, req.tenantId);
+  async findInactive(req: Request, res: Response): Promise<void> {
+    res.json(await this.closingService.findInactive(req.tenantId));
+  }
+
+  async getClosing(req: Request, res: Response): Promise<void> {
+    res.json(await this.closingService.getClosing(req.params.id, req.tenantId));
+  }
+
+  async close(req: Request, res: Response): Promise<void> {
+    res.json(await this.closingService.close(req.params.id, req.tenantId));
+  }
+
+  async reopen(req: Request, res: Response): Promise<void> {
+    res.json(await this.closingService.reopen(req.params.id, req.tenantId));
+  }
+
+  // ─── Atualizações de saldo de uma reserva ──────────────────────────────────
+
+  async getBalanceHistory(req: Request, res: Response): Promise<void> {
+    res.json(await this.balanceUpdates.getHistory(req.params.id, req.tenantId, timeZoneOf(req)));
+  }
+
+  async previewBalanceUpdate(req: Request, res: Response): Promise<void> {
+    const { date, updateId } = balanceUpdatePreviewQuerySchema.parse(req.query);
+    res.json(await this.balanceUpdates.preview(req.params.id, req.tenantId, date, updateId, timeZoneOf(req)));
+  }
+
+  async createBalanceUpdate(req: Request, res: Response): Promise<void> {
+    const input = balanceUpdateSchema.parse(req.body);
+    res.status(201).json(await this.balanceUpdates.create(req.params.id, req.tenantId, input, timeZoneOf(req)));
+  }
+
+  async updateBalanceUpdate(req: Request, res: Response): Promise<void> {
+    const input = balanceUpdateSchema.parse(req.body);
+    const { id, updateId } = req.params;
+    res.json(await this.balanceUpdates.update(id, updateId, req.tenantId, input, timeZoneOf(req)));
+  }
+
+  async deleteBalanceUpdate(req: Request, res: Response): Promise<void> {
+    await this.balanceUpdates.remove(req.params.id, req.params.updateId, req.tenantId);
     res.status(204).send();
   }
 }

@@ -11,6 +11,8 @@ export const createAccountSchema = z.object({
   invoiceTaxEnabled: z.boolean().optional(),
   invoiceTaxDefaultRateBps: z.number().int().min(0).max(10000).nullable().optional(),
   invoiceTaxDueDay: z.number().int().min(1).max(28).optional(),
+  isReserve: z.boolean().optional(),
+  heldInAccountId: z.string().uuid().nullable().optional(),
 });
 
 export const updateAccountSchema = z.object({
@@ -24,7 +26,23 @@ export const updateAccountSchema = z.object({
   invoiceTaxEnabled: z.boolean().optional(),
   invoiceTaxDefaultRateBps: z.number().int().min(0).max(10000).nullable().optional(),
   invoiceTaxDueDay: z.number().int().min(1).max(28).optional(),
+  isReserve: z.boolean().optional(),
+  heldInAccountId: z.string().uuid().nullable().optional(),
 });
 
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const balanceUpdateSchema = z.object({
+  balance: z.number().int().min(0).safe(),
+  date: day,
+  reason: z.string().max(500).nullable().optional(),
+});
+
+export const balanceUpdatePreviewQuerySchema = z.object({
+  date: day,
+  updateId: z.string().uuid().optional(),
+});
+
+export type BalanceUpdateInput = z.infer<typeof balanceUpdateSchema>;
 export type CreateAccountInput = z.infer<typeof createAccountSchema>;
 export type UpdateAccountInput = z.infer<typeof updateAccountSchema>;

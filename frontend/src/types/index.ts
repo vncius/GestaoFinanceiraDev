@@ -19,8 +19,47 @@ export interface Account {
   invoiceTaxEnabled?: boolean;
   invoiceTaxDefaultRateBps?: number | null;
   invoiceTaxDueDay?: number;
+  // Reserva: dinheiro separado. heldInAccountId = conta comum onde está
+  // guardada; null = fora das contas do app. Ausentes em contas antigas.
+  isReserve?: boolean;
+  heldInAccountId?: string | null;
+  // Quando foi encerrada. Inativa sem data = desativada antes desse recurso.
+  closedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface InactiveAccount extends Account {
+  lastMovementMonth: string | null; // "AAAA-MM"
+}
+
+export type ClosingBlockerKind =
+  | 'FIXED_SERIES'
+  | 'MONTHLY_TRANSFERS'
+  | 'PENDING_ENTRIES'
+  | 'PENDING_TRANSFERS'
+  | 'PENDING_TAXES'
+  | 'PENDING_INVOICES'
+  | 'PAYS_CARDS'
+  | 'HOLDS_RESERVES'
+  | 'AUTO_RESERVE'
+  | 'BALANCE'
+  | 'LAST_ACCOUNT';
+
+// Algo a resolver antes de encerrar a conta.
+export interface ClosingBlocker {
+  kind: ClosingBlockerKind;
+  count: number;
+  amount?: number;
+  month?: number;
+  year?: number;
+  accountId?: string;
+  items?: { id: string; name: string }[];
+}
+
+export interface AccountClosing {
+  accountId: string;
+  blockers: ClosingBlocker[];
 }
 
 // ── Categories ────────────────────────────────────────────────────────────────
@@ -158,6 +197,8 @@ export interface CreditCardInvoice {
   totalAmount: number;
   status: InvoiceStatus;
   paymentDate: string | null;
+  // Só em Movimentações e só na fatura paga: quando o pagamento foi feito.
+  actualDate?: string | null;
   paymentAccountId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -233,6 +274,9 @@ export interface CashFlowSummary {
   pendingIncomeCount: number;
   pendingExpenses: number;
   pendingExpensesCount: number;
+  // "Falta guardar": aportes pendentes do mês (conta comum → reserva).
+  pendingSavings: number;
+  pendingSavingsCount: number;
   // Pernas de transferência da conta selecionada (entrada/saída, efetiva e
   // prevista). Não entram em Entradas/Saídas: utils/month-summary.ts as
   // exibe à parte, como saldo líquido "entre suas contas".
@@ -240,6 +284,24 @@ export interface CashFlowSummary {
   expectedTransferInflow: number;
   transferOutflow: number;
   expectedTransferOutflow: number;
+  // Já pago/recebido, mas de meses depois do atual. Só no mês atual; zero nos demais.
+  advanceIncome: number;
+  advanceExpenses: number;
+  advanceTransferInflow: number;
+  advanceTransferOutflow: number;
+  // Parte das transferências feita com reservas (guardar −, retirar +).
+  reserveTransfers: number;
+  expectedReserveTransfers: number;
+  advanceReserveTransfers: number;
+  // Só em "Todas as contas": parte de Entrou/Saiu que foi direto numa reserva e
+  // não mexeu no saldo, que é só o livre.
+  reserveIncome: number;
+  expectedReserveIncome: number;
+  reserveExpenses: number;
+  expectedReserveExpenses: number;
+  // Atualizações de saldo do mês, com sinal: mudam o saldo, mas não são
+  // entrada nem saída.
+  adjustments: number;
   projectedBalance: number;
   realizedBalance: number;
 }
@@ -261,7 +323,59 @@ export interface TransferFlowItem {
   notes: string | null;
   counterpartAccountId: string;
   counterpartAccountName: string;
+  // Conta comum ↔ reserva: OUT guarda, IN retira.
+  isReserveMove: boolean;
   isAutoReserve: boolean;
+  // FIXED = repete todo mês.
+  recurrence: RecurrenceType;
+}
+
+// Atualização de saldo de uma reserva ("Atualizar saldo").
+export interface AdjustmentFlowItem {
+  id: string;
+  accountId: string;
+  // Diferença com sinal; zero quando o saldo só foi conferido.
+  amount: number;
+  date: string;
+  reason: string | null;
+}
+
+// GET /accounts/:id/balance-updates
+export interface BalanceUpdate {
+  id: string;
+  date: string; // AAAA-MM-DD
+  previousBalance: number;
+  balance: number;
+  difference: number;
+  reason: string | null;
+}
+
+export interface ReserveMonth {
+  month: number;
+  year: number;
+  // Aportes menos retiradas.
+  contributions: number;
+  adjustments: number;
+  // Gasto ou entrada lançado direto na reserva.
+  direct: number;
+  // Zero = mês sem atualização de saldo.
+  updatesCount: number;
+  balance: number;
+}
+
+export interface ReserveHistory {
+  accountId: string;
+  currentBalance: number;
+  // Da mais recente para a mais antiga, como os meses.
+  updates: BalanceUpdate[];
+  months: ReserveMonth[];
+}
+
+// GET /accounts/:id/balance-updates/preview
+export interface BalanceUpdatePreview {
+  previousBalance: number;
+  // O que já foi feito depois da data informada.
+  laterMovements: number;
 }
 
 // Despesa "Imposto a pagar" (originType INVOICE_TAX), derivada das NFs.
@@ -295,6 +409,8 @@ export interface CashFlowResponse {
   extraExpenses: FinancialTransaction[];
   transfers: TransferFlowItem[];
   creditCards: CreditCardInvoice[];
+  // Vazio em "Todas as contas".
+  adjustments: AdjustmentFlowItem[];
   summary: CashFlowSummary;
 }
 
@@ -305,7 +421,7 @@ export type AlertType =
   | 'INVOICE_DUE_SOON';
 
 export type AlertSeverity = 'INFO' | 'WARNING' | 'ERROR';
-export type DueType = 'PAYMENT' | 'EXTRA_EXPENSE' | 'CREDIT_CARD_INVOICE' | 'INCOME';
+export type DueType = 'PAYMENT' | 'EXTRA_EXPENSE' | 'CREDIT_CARD_INVOICE' | 'INCOME' | 'SAVING' | 'TRANSFER';
 
 export interface DashboardAlert {
   type: AlertType;
@@ -322,6 +438,10 @@ export interface UpcomingDue {
   status: string;
   // Venceu e não foi pago/recebido (qualquer data antes de hoje).
   overdue: boolean;
+  // Só em SAVING (destino = a reserva) e TRANSFER; nenhum dos dois é conta a pagar.
+  sourceAccountId?: string;
+  sourceAccountName?: string;
+  targetAccountName?: string;
 }
 
 export interface MonthlyEvolutionItem {
@@ -337,6 +457,9 @@ export interface AccountBalance {
   name: string;
   balance: number;
   isReserve: boolean;
+  heldInAccountId: string | null;
+  // Contas comuns: soma das reservas guardadas nela (o saldo é o livre).
+  reserved: number;
 }
 
 export interface CategoryBreakdownItem {
@@ -352,6 +475,8 @@ export interface DashboardResponse {
   accounts: {
     list: AccountBalance[];
     totalBalance: number;
+    freeBalance: number;
+    reservedBalance: number;
   };
   monthSummary: CashFlowSummary;
   upcomingDues: UpcomingDue[];
@@ -408,6 +533,15 @@ export interface StatementTransfer {
   amount: number;
   settled: boolean;
   autoReserve: boolean;
+  reserveMove: { kind: 'save' | 'withdraw'; reserveName: string } | null;
+}
+
+export interface StatementAdjustment {
+  id: string;
+  date: string;
+  accountName: string;
+  reason: string | null;
+  amount: number;
 }
 
 export interface StatementAccount {
@@ -415,6 +549,8 @@ export interface StatementAccount {
   name: string;
   initialBalance: number;
   balance: number;
+  isReserve: boolean;
+  heldInAccountName: string | null;
 }
 
 export interface StatementReport {
@@ -422,6 +558,7 @@ export interface StatementReport {
   year: number;
   scope: { accountId: string | null; accountName: string | null };
   generatedAt: string;
+  showsFree: boolean;
   summary: CashFlowSummary;
   accounts: StatementAccount[];
   categories: { income: CategoryBreakdownItem[]; expenses: CategoryBreakdownItem[] };
@@ -430,4 +567,5 @@ export interface StatementReport {
   expenses: StatementLine[];
   invoices: StatementInvoice[];
   transfers: StatementTransfer[];
+  adjustments: StatementAdjustment[];
 }

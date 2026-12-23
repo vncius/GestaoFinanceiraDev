@@ -29,7 +29,13 @@
     "monthActions": "Month actions",
     "importStatement": "Import bank statement",
     "exportExcel": "Export report (Excel)",
-    "exportPdf": "Export report (PDF)"
+    "exportPdf": "Export report (PDF)",
+    "viewBy": {
+      "label": "View by",
+      "date": "Date",
+      "category": "Category",
+      "account": "Account"
+    }
   },
   "summaryBar": {
     "income": "In",
@@ -38,6 +44,8 @@
     "finalBalanceTooltip": "Selected account balance counting only what has already been paid or received.",
     "pendingIncome": "Still to receive",
     "pendingExpenses": "Still to pay",
+    "pendingSavings": "Left to save",
+    "pendingSavingsTooltip": "What still has to move from your accounts to your reserves this month. It doesn't count as spending.",
     "projectedBalance": "Projected",
     "projectedBalanceTooltip": "Balance plus what is still to be received, minus what is still to be paid.",
     "expand": "See details",
@@ -46,12 +54,30 @@
     "initialTooltip": "Selected account balance at the start of the month, before any income or expense.",
     "betweenAccounts": "Between your accounts",
     "betweenAccountsTooltip": "Transfers between your own accounts this month (received − sent). They count as neither income nor expense.",
+    "advanceIncome": "Received early from other months",
+    "advanceIncomeTooltip": "Already in the account, but it belongs to later months. It shows under \"In\" in its own month.",
+    "advanceExpenses": "Paid early for other months",
+    "advanceExpensesTooltip": "Already out of the account, but due in later months. It shows under \"Out\" in the month it is due.",
+    "advanceBetweenAccounts": "Moved early between your accounts",
+    "advanceBetweenAccountsTooltip": "Transfers from later months already made between your accounts (received − sent).",
+    "adjustments": "Balance updates (adjustments)",
+    "adjustmentsTooltip": "Difference from the balance updates of the month. It changes the balance, but does not count as money in or out.",
     "projectedInitialBalance": "Current balance",
     "projectedInitialBalanceTooltip": "Balance counting only what has already been paid or received. The forecast adds what is still to be received and paid.",
     "expectedIncome": "Expected to receive",
     "expectedExpense": "Expected to pay",
     "expectedBetweenAccounts": "Expected between your accounts",
-    "projectionRange": "Forecast accumulated from {{from}} to {{to}}"
+    "projectionRange": "Forecast accumulated from {{from}} to {{to}}",
+    "free": {
+      "finalBalance": "Free",
+      "finalBalanceTooltip": "What you can spend: account balances without what is in reserves, counting only what has already been paid or received.",
+      "projectedBalance": "Projected free",
+      "projectedBalanceTooltip": "Free money plus what is still to be received, minus what is still to be paid and saved.",
+      "initial": "Free at month start",
+      "initialTooltip": "How much was free at the start of the month, before any income or expense.",
+      "projectedInitialBalance": "Free now",
+      "projectedInitialBalanceTooltip": "Free money counting only what has already been paid or received. The forecast adds what is still to come."
+    }
   },
   "grid": {
     "actions": {
@@ -106,8 +132,12 @@
       "targetAccount": "Target account",
       "amount": "Amount *",
       "date": "Date *",
+      "firstDate": "First date *",
+      "repeat": "Repeat every month",
+      "repeatHint": "It shows up as pending every month, for you to check off when it's done. If you already added one-time transfers for the coming months, start after them.",
       "notes": "Notes"
     },
+    "repeats": "Repeats every month. To stop it, delete and choose \"This and future ones\".",
     "validation": {
       "description": "Description",
       "amount": "Amount",
@@ -124,13 +154,19 @@
       "installmentTitle": "Delete installment",
       "installmentDescription": "is an installment. Delete only this one, or this and all the next ones? Earlier installments are never changed.",
       "title": "Delete fixed entry",
-      "description": "is a fixed entry. Delete it only from this month, or from this and all next months? Earlier months are never changed."
+      "description": "is a fixed entry. Delete it only from this month, or from this and all next months? Earlier months are never changed.",
+      "transferTitle": "Delete monthly transfer",
+      "transferDescription": "repeats every month. Delete it for this month only, or for this and all future months? It's removed from both accounts, and what is already done stays.",
+      "transferDoneDescription": "is already done this month. \"This month only\" unchecks and deletes this month. \"This and future ones\" stops the repetition and leaves this one as it is."
     },
     "scopedEdit": {
       "installmentTitle": "Edit installment",
       "installmentDescription": "is an installment. Apply this change only to this one, or to this and all the next ones? Earlier installments are never changed.",
       "title": "Edit fixed entry",
-      "description": "is a fixed entry. Apply this change only to this month, or to this and all next months? Earlier months are never changed."
+      "description": "is a fixed entry. Apply this change only to this month, or to this and all next months? Earlier months are never changed.",
+      "transferTitle": "Change monthly transfer",
+      "transferDescription": "repeats every month. Apply the change to this month only, or to this and all future months? It applies to both accounts, and what is already done doesn't change.",
+      "transferDoneDescription": "is already done this month. \"This month only\" corrects what was done. \"This and future ones\" changes only future months and leaves this one as it is."
     },
     "confirmClearAll": "Clear all {{count}} entr(ies) of this month (income, payments, unusual expenses and transfers)? Deleted transfers also disappear from the other account. This action cannot be undone.",
     "clearAllError": "Could not clear all entries of this month.",
@@ -151,11 +187,11 @@
       "transfer": "Transfer between accounts"
     },
     "groups": {
-      "overdue": "Overdue",
-      "upcoming": "Upcoming",
-      "done": "Done"
+      "pending": "To do",
+      "done": "Done already"
     },
     "badges": {
+      "overdue": "Overdue",
       "installment": "Installment {{installment}}",
       "fixed": "Fixed",
       "extra": "Unusual",
@@ -165,13 +201,30 @@
       "invoiceTax_other": "Tax · {{count}} invoices",
       "invoiceLocked": "Month's tax already paid"
     },
+    "dueWas": "was due {{date}}",
+    "expectedWas": "expected {{date}}",
+    "purchasedOn": "bought {{date}}",
     "invoiceOf": "{{card}} invoice",
     "noResults": "No entries match these filters",
     "focus": {
       "total": "Settled total:",
       "clear": "Clear filter",
       "noCategory": "No category"
-    }
+    },
+    "reserveMove": {
+      "save": "Save: {{name}}",
+      "withdraw": "Withdraw: {{name}}"
+    },
+    "balanceUpdated": "Balance updated",
+    "viewGroups": {
+      "transfers": "Transfers and set-asides",
+      "adjustments": "Balance updates",
+      "difference": "Invoice difference",
+      "noAccount": "No account",
+      "loading": "Loading card purchases...",
+      "error": "Could not load the card purchases. Reload the page or use \"View by: Date\"."
+    },
+    "groupTotals": "In {{income}} · Out {{expenses}}"
   },
   "movementForm": {
     "title": {
@@ -224,8 +277,8 @@
     "moreOptions": "More options",
     "lessOptions": "Fewer options",
     "splitPreview": "{{count}}x {{amount}} = {{total}}. Last installment in {{end}}.",
-    "installmentLocked": "Installment {{number}} of {{total}}. To end the plan, delete \"this and the next ones\".",
-    "fixedLocked": "Fixed entry: repeats every month. To stop it, delete \"this and the next ones\".",
+    "installmentLocked": "Installment {{number}} of {{total}}. To end the plan, delete it and choose \"This and future ones\".",
+    "fixedLocked": "Fixed entry: repeats every month. To stop it, delete it and choose \"This and future ones\".",
     "transferLink": "Transfer between your accounts",
     "markReceived": "Mark as received",
     "markPaid": "Mark as paid",
@@ -265,5 +318,20 @@
     "invoiceLocked": "The tax for {{month}} has already been paid, so this invoice can't be changed or deleted (only description, category and notes). Unmark the tax payment first.",
     "clearAllSkipped_one": "{{count}} item linked to invoice tax stays (the tax payable or an invoice whose tax is already paid).",
     "clearAllSkipped_other": "{{count}} items linked to invoice tax stay (the tax payable or invoices whose tax is already paid)."
+  },
+  "reserveView": {
+    "title": "Transactions of {{name}}",
+    "close": "Back to accounts"
+  },
+  "closedAccount": {
+    "closedOn": "Account closed on {{date}}",
+    "deactivated": "Deactivated account",
+    "locked": "The account {{account}} is closed, so amount, date and account cannot change. To change them, reopen it in Settings → Accounts.",
+    "clearAllSkipped_one": "{{count}} transfer with a closed account stays.",
+    "clearAllSkipped_other": "{{count}} transfers with a closed account stay."
+  },
+  "invoiceDate": {
+    "title": "{{card}} invoice",
+    "open": "Open invoice"
   }
 }

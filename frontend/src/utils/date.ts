@@ -19,6 +19,14 @@ export function formatDateShort(iso: string): string {
   return `${d}/${m}`;
 }
 
+// "Quinta-feira, 18/03" — com o ano só quando não for o do mês em tela.
+export function formatDayHeading(iso: string, year: number, language: string = i18n.language ?? 'pt'): string {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  const weekday = new Intl.DateTimeFormat(INTL_LOCALE[language] ?? language, { weekday: 'long' }).format(new Date(y, m - 1, d));
+  const date = y === year ? formatDateShort(iso) : formatDate(iso);
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${date}`;
+}
+
 export function toInputDate(iso: string): string {
   return iso.slice(0, 10);
 }

@@ -1,6 +1,7 @@
 import { AppError } from '../../shared/errors/app-error';
 import { generateId } from '../../shared/utils/id.utils';
-import { nowISO, toDateOnly } from '../../shared/utils/date.utils';
+import { monthKey, monthYearOf, nowISO, toDateOnly } from '../../shared/utils/date.utils';
+import { paymentDate, todayKey } from '../../shared/utils/user-day.utils';
 import { FinancialTransactionsRepository } from '../financial-transactions/financial-transactions.repository';
 import {
   FinancialTransaction,
@@ -11,8 +12,20 @@ import {
 } from '../financial-transactions/financial-transactions.types';
 import { runInTransaction } from '../../shared/persistence/mongo-transaction';
 import { AccountsRepository } from '../accounts/accounts.repository';
+import { assertAccountsOpen, closedAccountError, findClosedAccount } from '../accounts/closed-account.utils';
 import { CreateTransferInput, UpdateTransferInput } from './transfers.schemas';
 import { TransferPair } from './transfers.types';
+import {
+  buildOccurrence,
+  formatRecurringMonth,
+  groupTransferSeries,
+  isMonthlyTransfer,
+  isPendingPair,
+  occurrenceDate,
+  occurrenceKey,
+  TransferSeries,
+} from './transfer-series.utils';
+import { DeleteScope } from '../../shared/types/recurrence.types';
 
 export class TransfersService {
   constructor(
@@ -20,13 +33,13 @@ export class TransfersService {
     private readonly accountsRepo: AccountsRepository,
   ) {}
 
-  async createTransfer(tenantId: string, input: CreateTransferInput): Promise<TransferPair> {
+  async createTransfer(tenantId: string, input: CreateTransferInput, timeZone?: string): Promise<TransferPair> {
     await this.assertDifferentActiveAccounts(tenantId, input.sourceAccountId, input.targetAccountId);
     return this.createTransferPair(tenantId, {
       ...input,
       originType: OriginType.TRANSFER,
       originId: null,
-    });
+    }, timeZone);
   }
 
   // Reserva automática (E8): mesma mecânica de par de transações, mas
@@ -68,10 +81,16 @@ export class TransfersService {
       // Força o par a nascer efetivado independente da data — usado pela
       // reserva automática, que deriva de uma entrada já recebida.
       settled?: boolean;
+      recurrence?: RecurrenceType;
     },
+    timeZone?: string,
   ): Promise<TransferPair> {
     const now = nowISO();
     const transferGroupId = generateId();
+    const outgoingId = generateId();
+    const incomingId = generateId();
+    const monthly = input.recurrence === RecurrenceType.FIXED;
+    const { month, year, day } = monthYearOf(input.date);
     const base = {
       tenantId,
       type: TransactionType.TRANSFER,
@@ -83,9 +102,10 @@ export class TransfersService {
       originId: input.originId,
       transferGroupId,
       notes: input.notes ?? null,
-      recurrence: RecurrenceType.UNIQUE,
-      recurringGroupId: null,
+      recurrence: monthly ? RecurrenceType.FIXED : RecurrenceType.UNIQUE,
+      recurringGroupId: monthly ? outgoingId : null,
       recurringActive: true,
+      ...(monthly ? { recurringMonth: formatRecurringMonth(month, year), recurringDay: day } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -95,9 +115,8 @@ export class TransfersService {
     // aconteceu. Com data futura é uma programação — nasce PREVISTA (PENDING
     // nas duas pernas), fica fora dos saldos realizados e só entra neles
     // quando o usuário a efetiva pelo joinha (settleTransfer).
-    const settled = input.settled ?? !this.isScheduledForFuture(input.date);
-    const outgoingId = generateId();
-    const incomingId = generateId();
+    // A fixa mensal é uma obrigação: nasce pendente em qualquer data.
+    const settled = input.settled ?? (!monthly && !this.isScheduledForFuture(input.date, timeZone));
 
     // As duas pernas nascem juntas ou não nascem: sem a transação, uma falha
     // entre os dois inserts deixaria metade de uma transferência no banco.
@@ -123,13 +142,44 @@ export class TransfersService {
     });
   }
 
-  async updateTransfer(transferGroupId: string, tenantId: string, input: UpdateTransferInput): Promise<TransferPair> {
+  async updateTransfer(
+    transferGroupId: string,
+    tenantId: string,
+    input: UpdateTransferInput,
+    scope?: DeleteScope,
+    timeZone?: string,
+  ): Promise<TransferPair> {
     const [outgoing, incoming] = await this.getLegsChecked(transferGroupId, tenantId);
 
     const nextSourceAccountId = input.sourceAccountId ?? outgoing.sourceAccountId!;
     const nextTargetAccountId = input.targetAccountId ?? incoming.targetAccountId!;
-    if (input.sourceAccountId || input.targetAccountId) {
+    const closed = await findClosedAccount(this.accountsRepo, tenantId, [outgoing.sourceAccountId, incoming.targetAccountId]);
+    if (closed) {
+      // Só o que não mexe no saldo dela: a tela reenvia valor, contas e data.
+      const movesMoney =
+        nextSourceAccountId !== outgoing.sourceAccountId ||
+        nextTargetAccountId !== incoming.targetAccountId ||
+        (input.amount !== undefined && input.amount !== outgoing.amount) ||
+        (input.date !== undefined &&
+          input.date.slice(0, 10) !== outgoing.expectedDate.slice(0, 10) &&
+          this.isScheduledForFuture(input.date, timeZone));
+      if (movesMoney) throw closedAccountError(closed);
+      // "Este e os próximos" não pode levar a conta encerrada aos meses que já são de outra.
+      input = { ...input, sourceAccountId: undefined, targetAccountId: undefined };
+    } else if (input.sourceAccountId || input.targetAccountId) {
       await this.assertDifferentActiveAccounts(tenantId, nextSourceAccountId, nextTargetAccountId);
+    }
+
+    if (isMonthlyTransfer(outgoing)) {
+      if (!scope) {
+        throw new AppError(
+          'Informe se deseja alterar apenas a referência atual ou também as futuras.',
+          400,
+          'transaction.updateScopeRequired',
+        );
+      }
+      await this.keepSeriesValues(tenantId, outgoing, input, scope);
+      if (scope === 'CURRENT_AND_FUTURE') return this.updateSeriesFrom(outgoing, incoming, tenantId, input);
     }
 
     const now = nowISO();
@@ -137,17 +187,20 @@ export class TransfersService {
     if (input.description !== undefined) sharedPatch.description = input.description;
     if (input.amount !== undefined) sharedPatch.amount = input.amount;
     if (input.notes !== undefined) sharedPatch.notes = input.notes ?? null;
-    if (input.date !== undefined) {
+    // A tela reenvia a data sem mudança: não é motivo para desmarcar o que foi
+    // feito adiantado nem para trocar o dia do pagamento.
+    const dateKept = input.date?.slice(0, 10) === outgoing.expectedDate.slice(0, 10);
+    if (input.date !== undefined && !dateKept) {
       sharedPatch.expectedDate = input.date;
-      if (this.isScheduledForFuture(input.date)) {
+      if (this.isScheduledForFuture(input.date, timeZone)) {
         // Empurrar a transferência para o futuro a devolve à condição de
         // prevista nas duas pontas — senão o valor continuaria pesando no
         // saldo realizado de um movimento que ainda não aconteceu.
         sharedPatch.status = TransactionStatus.PENDING;
         sharedPatch.actualDate = null;
-      } else if (outgoing.actualDate !== null) {
-        // Já efetivada: mover a data também move a data de efetivação,
-        // mantendo os dois campos consistentes.
+      } else if (outgoing.actualDate?.slice(0, 10) === outgoing.expectedDate.slice(0, 10)) {
+        // Feita no próprio dia previsto: mover a data move os dois. Um dia de
+        // pagamento diferente foi informado (ou marcado) à parte e fica.
         sharedPatch.actualDate = input.date;
       }
     }
@@ -168,7 +221,23 @@ export class TransfersService {
     });
   }
 
-  async deleteTransfer(transferGroupId: string, tenantId: string): Promise<void> {
+  async deleteTransfer(transferGroupId: string, tenantId: string, scope?: DeleteScope): Promise<void> {
+    const group = await this.transactionsRepo.findByTransferGroup(tenantId, transferGroupId);
+    const [leg] = group;
+    await this.assertLegsOpen(tenantId, group.filter((t) => t.status !== TransactionStatus.CANCELED));
+    if (leg && isMonthlyTransfer(leg)) {
+      if (!scope) {
+        throw new AppError(
+          'Informe se deseja excluir apenas a referência atual ou também as futuras.',
+          400,
+          'transaction.deleteScopeRequired',
+        );
+      }
+      if (scope === 'CURRENT_AND_FUTURE') return this.endSeriesFrom(leg, tenantId);
+      // Já excluída junto com outro mês da série ("Limpar mês"): nada a fazer.
+      if (leg.status === TransactionStatus.CANCELED) return;
+    }
+
     const legs = await this.getLegsChecked(transferGroupId, tenantId);
     if (legs.some((leg) => leg.status !== TransactionStatus.PENDING)) {
       throw new AppError(
@@ -189,23 +258,26 @@ export class TransfersService {
   // Efetivação pelo joinha, espelhando payPayment/receiveIncome: as duas
   // pernas passam a PAID/RECEIVED na mesma operação, para que origem e
   // destino nunca fiquem com status divergentes.
-  async settleTransfer(transferGroupId: string, tenantId: string, actualDate?: string): Promise<TransferPair> {
+  async settleTransfer(transferGroupId: string, tenantId: string, actualDate?: string, timeZone?: string): Promise<TransferPair> {
     const [outgoing, incoming] = await this.getLegsChecked(transferGroupId, tenantId);
     if (this.isSettled(outgoing) && this.isSettled(incoming)) {
       throw new AppError('Transferência já foi efetivada.', 400, 'transfer.alreadySettled');
     }
+    await this.assertLegsOpen(tenantId, [outgoing, incoming]);
 
     const now = nowISO();
-    const effectiveDate = actualDate ?? outgoing.expectedDate;
+    // A data informada é a do pagamento: o mês do par (expectedDate e
+    // recurringMonth) não muda.
+    const paidAt = actualDate ? paymentDate(actualDate, timeZone) : now;
     return runInTransaction(async () => {
       const updatedOutgoing = await this.transactionsRepo.update(
         outgoing.id,
-        { status: TransactionStatus.PAID, expectedDate: effectiveDate, actualDate: now, updatedAt: now },
+        { status: TransactionStatus.PAID, actualDate: paidAt, updatedAt: now },
         tenantId,
       );
       const updatedIncoming = await this.transactionsRepo.update(
         incoming.id,
-        { status: TransactionStatus.RECEIVED, expectedDate: effectiveDate, actualDate: now, updatedAt: now },
+        { status: TransactionStatus.RECEIVED, actualDate: paidAt, updatedAt: now },
         tenantId,
       );
       return { transferGroupId, outgoing: updatedOutgoing, incoming: updatedIncoming };
@@ -222,11 +294,180 @@ export class TransfersService {
       );
     }
 
+    await this.assertLegsOpen(tenantId, [outgoing, incoming]);
     const [updatedOutgoing, updatedIncoming] = await this.setLegsPending(outgoing, incoming, tenantId);
     return { transferGroupId, outgoing: updatedOutgoing, incoming: updatedIncoming };
   }
 
+  // Corrige o dia de uma transferência já feita, nas duas pontas.
+  async setPaymentDate(transferGroupId: string, tenantId: string, actualDate: string, timeZone?: string): Promise<TransferPair> {
+    const [outgoing, incoming] = await this.getLegsChecked(transferGroupId, tenantId);
+    if (!this.isSettled(outgoing) || !this.isSettled(incoming)) {
+      throw new AppError('Só dá para corrigir a data do que já foi pago ou recebido.', 400, 'transaction.notSettledCannotDate');
+    }
+    const patch = { actualDate: paymentDate(actualDate, timeZone), updatedAt: nowISO() };
+    return runInTransaction(async () => ({
+      transferGroupId,
+      outgoing: await this.transactionsRepo.update(outgoing.id, patch, tenantId),
+      incoming: await this.transactionsRepo.update(incoming.id, patch, tenantId),
+    }));
+  }
+
+  // ─── Transferência fixa mensal ───────────────────────────────────────────────
+
+  // Cria os pares que faltam até o mês pedido, como as séries fixas do fluxo de
+  // caixa. `all` é o que o chamador já leu do tenant.
+  async ensureMonthlyTransfers(
+    tenantId: string,
+    month: number,
+    year: number,
+    all: FinancialTransaction[],
+  ): Promise<void> {
+    const targetKey = monthKey(month, year);
+    const due = groupTransferSeries(all).filter((s) => s.active && s.lastKey < targetKey);
+    for (const series of due) {
+      const last = series.occurrences.at(-1);
+      // Sem nenhum par completo não dá para saber a outra conta.
+      if (!last) continue;
+      if (!(await this.areActive(tenantId, last.outgoing.sourceAccountId, last.incoming.targetAccountId))) continue;
+      await this.generateThrough(series, targetKey);
+    }
+  }
+
+  private async generateThrough(series: TransferSeries, targetKey: number): Promise<void> {
+    const source = series.occurrences.at(-1);
+    if (!source) return;
+    for (let key = series.lastKey + 1; key <= targetKey; key++) {
+      const pair = buildOccurrence(source, key, nowISO());
+      try {
+        await runInTransaction(() => this.transactionsRepo.createMany(pair));
+      } catch (err) {
+        // Outro pedido gerou este mês ao mesmo tempo: o par dele já serve.
+        if ((err as { code?: number } | null)?.code !== 11000) throw err;
+      }
+    }
+  }
+
+  // Os meses novos copiam o último mês da série. Antes de uma edição que tiraria
+  // dele os valores certos, garante um mês pendente adiante:
+  // - "só este" no último mês: sem isso, a mudança passaria para os próximos;
+  // - "este e os próximos" com o último já feito ou excluído: ele não muda, e os
+  //   próximos nasceriam com os valores antigos.
+  private async keepSeriesValues(
+    tenantId: string,
+    leg: FinancialTransaction,
+    input: UpdateTransferInput,
+    scope: DeleteScope,
+  ): Promise<void> {
+    const series = await this.loadSeries(tenantId, leg);
+    const last = series?.occurrences.at(-1);
+    if (!series?.active || !last) return;
+    const current = scope === 'CURRENT';
+    const needed = current ? last.outgoing.transferGroupId === leg.transferGroupId : !isPendingPair(last);
+    if (!needed) return;
+    const next = current ? {} : input;
+    const active = await this.areActive(
+      tenantId,
+      next.sourceAccountId ?? last.outgoing.sourceAccountId,
+      next.targetAccountId ?? last.incoming.targetAccountId,
+    );
+    if (active) await this.generateThrough(series, series.lastKey + 1);
+  }
+
+  // "Este e os próximos": muda os pares pendentes do mês escolhido em diante, nas
+  // duas pontas. O que já foi feito não muda, nem o próprio mês escolhido.
+  private async updateSeriesFrom(
+    outgoing: FinancialTransaction,
+    incoming: FinancialTransaction,
+    tenantId: string,
+    input: UpdateTransferInput,
+  ): Promise<TransferPair> {
+    const fromKey = occurrenceKey(outgoing);
+    const pairs = ((await this.loadSeries(tenantId, outgoing))?.occurrences ?? []).filter(
+      (o) => o.key >= fromKey && isPendingPair(o),
+    );
+
+    const patch: Partial<FinancialTransaction> = { updatedAt: nowISO() };
+    if (input.description !== undefined) patch.description = input.description;
+    if (input.amount !== undefined) patch.amount = input.amount;
+    if (input.notes !== undefined) patch.notes = input.notes ?? null;
+
+    // Mudar o dia vale para os próximos; levar este para outro mês, só para ele.
+    // A tela reenvia a data mesmo sem mudança (28/02 numa série do dia 31).
+    const newDate =
+      input.date !== undefined && input.date.slice(0, 10) !== outgoing.expectedDate.slice(0, 10)
+        ? input.date
+        : null;
+    const parts = newDate ? monthYearOf(newDate) : null;
+    const newDay = parts && monthKey(parts.month, parts.year) === fromKey ? parts.day : null;
+
+    const result: TransferPair = { transferGroupId: outgoing.transferGroupId as string, outgoing, incoming };
+    await runInTransaction(async () => {
+      for (const pair of pairs) {
+        const chosen = pair.outgoing.id === outgoing.id;
+        const shared = {
+          ...patch,
+          ...(newDay ? { recurringDay: newDay, expectedDate: occurrenceDate(pair.key, newDay) } : {}),
+          ...(chosen && newDate ? { expectedDate: newDate } : {}),
+        };
+        const updatedOutgoing = await this.transactionsRepo.update(
+          pair.outgoing.id,
+          { ...shared, ...(input.sourceAccountId ? { sourceAccountId: input.sourceAccountId } : {}) },
+          tenantId,
+        );
+        const updatedIncoming = await this.transactionsRepo.update(
+          pair.incoming.id,
+          { ...shared, ...(input.targetAccountId ? { targetAccountId: input.targetAccountId } : {}) },
+          tenantId,
+        );
+        if (chosen) Object.assign(result, { outgoing: updatedOutgoing, incoming: updatedIncoming });
+      }
+    });
+    return result;
+  }
+
+  // Encerra a série: exclui os pendentes do mês escolhido em diante e não gera
+  // mais nenhum. O que já foi feito fica.
+  private async endSeriesFrom(leg: FinancialTransaction, tenantId: string): Promise<void> {
+    const series = await this.loadSeries(tenantId, leg);
+    if (!series) return;
+    const fromKey = occurrenceKey(leg);
+    const settledGroups = new Set(series.legs.filter((t) => this.isSettled(t)).map((t) => t.transferGroupId));
+    const now = nowISO();
+    await runInTransaction(async () => {
+      for (const t of series.legs) {
+        const cancel =
+          t.status === TransactionStatus.PENDING &&
+          occurrenceKey(t) >= fromKey &&
+          !settledGroups.has(t.transferGroupId);
+        if (!cancel && t.recurringActive === false) continue;
+        await this.transactionsRepo.update(
+          t.id,
+          { recurringActive: false, ...(cancel ? { status: TransactionStatus.CANCELED } : {}), updatedAt: now },
+          tenantId,
+        );
+      }
+    });
+  }
+
+  private async loadSeries(tenantId: string, leg: FinancialTransaction): Promise<TransferSeries | undefined> {
+    const all = await this.transactionsRepo.findAll(tenantId);
+    return groupTransferSeries(all.filter((t) => t.recurringGroupId === leg.recurringGroupId))[0];
+  }
+
+  private async areActive(tenantId: string, ...accountIds: (string | null)[]): Promise<boolean> {
+    const accounts = await Promise.all(accountIds.map((id) => (id ? this.accountsRepo.findById(id, tenantId) : null)));
+    return accounts.every((a) => a?.active);
+  }
+
   // ─── Reserva automática (E8) ─────────────────────────────────────────────────
+
+  // Desfazer ou excluir uma entrada desfaz a reserva automática dela. Se a
+  // reserva foi para uma conta já encerrada, a entrada também fica travada.
+  async assertOriginOpen(tenantId: string, originId: string): Promise<void> {
+    const legs = await this.transactionsRepo.findByOrigin(tenantId, OriginType.AUTO_RESERVE, originId);
+    await this.assertLegsOpen(tenantId, legs.filter((t) => t.status !== TransactionStatus.CANCELED));
+  }
 
   // Estorno/reversão da entrada que originou a reserva: desfaz a
   // transferência em cascata. Tolerante (nunca lança) — chamado
@@ -277,6 +518,10 @@ export class TransfersService {
     if (!outgoing || !incoming) {
       return this.createAutoReserveTransfer(tenantId, { ...input, originId });
     }
+    // Já feita com uma conta que foi encerrada depois: fica como está.
+    if (await findClosedAccount(this.accountsRepo, tenantId, [outgoing.sourceAccountId, incoming.targetAccountId])) {
+      return { transferGroupId: outgoing.transferGroupId as string, outgoing, incoming };
+    }
 
     const now = nowISO();
     return runInTransaction(async () => {
@@ -302,14 +547,10 @@ export class TransfersService {
 
   // Compara só a parte YYYY-MM-DD (como balance.utils) para não sofrer o
   // offset UTC-vs-local: "2026-08-10T00:00:00Z" é 09/08 21:00 em UTC-3 e uma
-  // comparação por Date classificaria a data de hoje como passada.
-  private isScheduledForFuture(date: string): boolean {
-    return toDateOnly(date) > this.todayDateOnly();
-  }
-
-  private todayDateOnly(): string {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  // comparação por Date classificaria a data de hoje como passada. Hoje é o
+  // dia do usuário, não o do servidor.
+  private isScheduledForFuture(date: string, timeZone?: string): boolean {
+    return toDateOnly(date) > todayKey(timeZone);
   }
 
   private async setLegsPending(
@@ -341,6 +582,7 @@ export class TransfersService {
     if (sourceAccountId === targetAccountId) {
       throw new AppError('A conta de origem e destino devem ser diferentes.', 400, 'transfer.sameAccount');
     }
+    await assertAccountsOpen(this.accountsRepo, tenantId, [sourceAccountId, targetAccountId]);
     const [source, target] = await Promise.all([
       this.accountsRepo.findById(sourceAccountId, tenantId),
       this.accountsRepo.findById(targetAccountId, tenantId),
@@ -351,6 +593,10 @@ export class TransfersService {
     if (!target || !target.active) {
       throw new AppError('Conta de destino não encontrada ou inativa.', 404, 'transfer.targetAccountNotFound');
     }
+  }
+
+  private assertLegsOpen(tenantId: string, legs: FinancialTransaction[]): Promise<void> {
+    return assertAccountsOpen(this.accountsRepo, tenantId, legs.flatMap((t) => [t.sourceAccountId, t.targetAccountId]));
   }
 
   private async getLegsChecked(

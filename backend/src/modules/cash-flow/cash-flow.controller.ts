@@ -11,7 +11,12 @@ import {
   updateIncomeSchema,
   receiveActionSchema,
   accountContextQuerySchema,
+  paymentDateSchema,
 } from './cash-flow.schemas';
+import { TransactionType } from '../financial-transactions/financial-transactions.types';
+import { resolveTimeZone, TIME_ZONE_HEADER } from '../../shared/utils/user-day.utils';
+
+const timeZoneOf = (req: Request): string => resolveTimeZone(req.get(TIME_ZONE_HEADER));
 
 export class CashFlowController {
   constructor(private readonly service: CashFlowService) {}
@@ -19,8 +24,8 @@ export class CashFlowController {
   async getCashFlow(req: Request, res: Response): Promise<void> {
     const { month, year, accountId } = cashFlowListQuerySchema.parse(req.query);
     const data = accountId
-      ? await this.service.getCashFlow(req.tenantId, { month, year, accountId })
-      : await this.service.getConsolidatedCashFlow(req.tenantId, month, year);
+      ? await this.service.getCashFlow(req.tenantId, { month, year, accountId }, undefined, timeZoneOf(req))
+      : await this.service.getConsolidatedCashFlow(req.tenantId, month, year, undefined, timeZoneOf(req));
     res.json(data);
   }
 
@@ -52,13 +57,30 @@ export class CashFlowController {
 
   async receiveIncome(req: Request, res: Response): Promise<void> {
     const input = receiveActionSchema.parse(req.body);
-    const tx = await this.service.receiveIncome(req.params.id, req.tenantId, input);
+    const tx = await this.service.receiveIncome(req.params.id, req.tenantId, input, timeZoneOf(req));
     res.json(tx);
   }
 
   async revertIncome(req: Request, res: Response): Promise<void> {
     const tx = await this.service.revertIncome(req.params.id, req.tenantId);
     res.json(tx);
+  }
+
+  async setIncomeDate(req: Request, res: Response): Promise<void> {
+    await this.setPaymentDate(TransactionType.INCOME, req, res);
+  }
+
+  async setPaymentPaidDate(req: Request, res: Response): Promise<void> {
+    await this.setPaymentDate(TransactionType.PAYMENT, req, res);
+  }
+
+  async setExtraExpenseDate(req: Request, res: Response): Promise<void> {
+    await this.setPaymentDate(TransactionType.EXTRA_EXPENSE, req, res);
+  }
+
+  private async setPaymentDate(type: TransactionType, req: Request, res: Response): Promise<void> {
+    const { actualDate } = paymentDateSchema.parse(req.body);
+    res.json(await this.service.setPaymentDate(req.params.id, type, req.tenantId, actualDate, timeZoneOf(req)));
   }
 
   // ─── Payments ──────────────────────────────────────────────────────────────
@@ -85,7 +107,7 @@ export class CashFlowController {
 
   async payPayment(req: Request, res: Response): Promise<void> {
     const input = payActionSchema.parse(req.body);
-    const tx = await this.service.payPayment(req.params.id, req.tenantId, input);
+    const tx = await this.service.payPayment(req.params.id, req.tenantId, input, timeZoneOf(req));
     res.json(tx);
   }
 
@@ -118,7 +140,7 @@ export class CashFlowController {
 
   async payExtraExpense(req: Request, res: Response): Promise<void> {
     const input = payActionSchema.parse(req.body);
-    const tx = await this.service.payExtraExpense(req.params.id, req.tenantId, input);
+    const tx = await this.service.payExtraExpense(req.params.id, req.tenantId, input, timeZoneOf(req));
     res.json(tx);
   }
 

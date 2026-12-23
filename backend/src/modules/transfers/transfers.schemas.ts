@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { RecurrenceType } from '../financial-transactions/financial-transactions.types';
 
-export const createTransferSchema = z.object({
+const transferSchema = z.object({
   sourceAccountId: z.string().uuid('validation.sourceAccountId.invalid'),
   targetAccountId: z.string().uuid('validation.targetAccountId.invalid'),
   amount: z.number().int().positive('validation.amount.positive'),
@@ -9,7 +10,18 @@ export const createTransferSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
-export const updateTransferSchema = createTransferSchema.partial();
+// FIXED = repete todo mês. Só existe na criação: uma transferência avulsa não
+// vira série, nem o contrário.
+export const createTransferSchema = transferSchema.extend({
+  recurrence: z.nativeEnum(RecurrenceType).optional(),
+});
+
+export const updateTransferSchema = transferSchema.partial();
+
+// Escopo de editar e excluir uma transferência fixa; ignorado nas avulsas.
+export const transferScopeQuerySchema = z.object({
+  scope: z.enum(['CURRENT', 'CURRENT_AND_FUTURE']).optional(),
+});
 
 // Efetivação de uma transferência programada (joinha) — mesma forma do
 // payActionSchema do fluxo de caixa, sem o valor (o par sempre move o

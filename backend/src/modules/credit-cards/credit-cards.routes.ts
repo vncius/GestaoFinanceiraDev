@@ -28,6 +28,7 @@ router.delete('/:id/entries/:entryId', asyncHandler((req, res) => controller.del
 // invoices
 router.post('/:id/invoices/:invoiceId/pay', asyncHandler((req, res) => controller.payInvoice(req, res)));
 router.post('/:id/invoices/:invoiceId/revert', asyncHandler((req, res) => controller.revertInvoice(req, res)));
+router.put('/:id/invoices/:invoiceId/payment-date', asyncHandler((req, res) => controller.setInvoicePaymentDate(req, res)));
 
 // importação de fatura via OFX
 router.post('/:id/invoice-import/parse', importLimiter, asyncHandler((req, res) => invoiceImportController.parse(req, res)));

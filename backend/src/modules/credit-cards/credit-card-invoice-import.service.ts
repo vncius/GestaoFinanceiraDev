@@ -261,6 +261,20 @@ export class CreditCardInvoiceImportService {
 
     const fallbackCategoryId = await this.findFallbackCategoryId(tenantId);
 
+    // Antes de gravar qualquer linha: a importação não é desfeita pela metade.
+    await this.creditCardsService.assertMonthsOpen(
+      tenantId,
+      card.id,
+      input.entries.flatMap((row) => {
+        const { month, year } = getInvoiceMonth(row.date, card.closingDay);
+        const ahead =
+          row.entryType === 'INSTALLMENT' && row.createFutureInstallments && row.installmentInfo
+            ? row.installmentInfo.total - row.installmentInfo.current
+            : 0;
+        return Array.from({ length: ahead + 1 }, (_, i) => addMonths(month, year, i));
+      }),
+    );
+
     const invoiceIdsToRecalc = new Set<string>();
     let created = 0;
     let updated = 0;

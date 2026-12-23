@@ -96,7 +96,8 @@ export const findCardsQuerySchema = z.object({
 export const payInvoiceSchema = z
   .object({
     paymentAccountId: z.string().uuid().nullable().optional(),
-    paymentDate: z.string().optional(),
+    // Dia em que foi paga, quando não é hoje. A fatura continua no mês dela.
+    actualDate: z.string().optional(),
   })
   .optional();
 

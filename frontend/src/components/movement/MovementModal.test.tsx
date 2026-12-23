@@ -65,6 +65,27 @@ describe('MovementModal', () => {
     );
   });
 
+  it('gasto pode sair de uma reserva (em grupo próprio); entrada volta para conta comum', () => {
+    const { onSubmit } = renderForm({
+      accounts: [
+        { id: 'a1', name: 'Conta', active: true },
+        { id: 'a2', name: 'Outra', active: true },
+        { id: 'r1', name: 'Férias', active: true, isReserve: true },
+      ] as never,
+      defaultAccountId: 'r1',
+      accountProminent: true,
+    });
+    expect(document.querySelector('optgroup')!.label).toBe('Reservas');
+    fill('Hotel', '90000');
+    fireEvent.click(screen.getByText('Salvar'));
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ payload: expect.objectContaining({ sourceAccountId: 'r1' }) }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Entrada' }));
+    expect(document.querySelector('optgroup')).toBeNull();
+    fireEvent.click(screen.getByText('Salvar'));
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ payload: expect.objectContaining({ targetAccountId: 'a1' }) }));
+  });
+
   it('"Mais opções" guarda fixo e fora do comum', () => {
     const { onSubmit } = renderForm();
     fill('Conserto', '30000');
@@ -198,5 +219,33 @@ describe('MovementModal — parcelado na conta', () => {
     fireEvent.click(screen.getByLabelText('Parcelado'));
     fireEvent.click(screen.getByText('Salvar'));
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe('MovementModal — item de conta encerrada', () => {
+  const tx = {
+    id: 't', description: 'Aluguel', amount: 9000, status: 'PAID', categoryId: 'mercado', sourceAccountId: 'x', recurrence: 'UNIQUE',
+    expectedDate: '2026-10-05T00:00:00.000Z', actualDate: '2026-10-05T00:00:00.000Z', notes: null,
+  } as FinancialTransaction;
+
+  it('trava valor, data e conta, sem excluir, e reenvia a conta dela', () => {
+    const { onSubmit } = renderForm({
+      item: { kind: 'payment', tx },
+      accounts: [
+        { id: 'a1', name: 'Conta', active: true },
+        { id: 'x', name: 'Empresa', active: false, closedAt: '2026-11-01T12:00:00.000Z' },
+      ] as never,
+      accountProminent: true,
+      onDelete: vi.fn(),
+    });
+    expect(screen.getByText(/A conta Empresa está encerrada/)).toBeTruthy();
+    expect(screen.getByPlaceholderText('R$ 0,00').closest('fieldset')?.disabled).toBe(true);
+    expect((screen.getByDisplayValue('Empresa') as HTMLElement).closest('fieldset')?.disabled).toBe(true);
+    expect(screen.queryByTitle('Excluir')).toBeNull();
+    fireEvent.change(screen.getByDisplayValue('Aluguel'), { target: { value: 'Aluguel da sala' } });
+    fireEvent.click(screen.getByText('Salvar'));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      payload: expect.objectContaining({ description: 'Aluguel da sala', amount: 9000, sourceAccountId: 'x' }),
+    }));
   });
 });

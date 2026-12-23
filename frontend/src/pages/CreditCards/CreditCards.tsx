@@ -380,8 +380,8 @@ function CardDetail({
     onSuccess: () => { invalidate(); setFixedDeleteTarget(null); },
   });
   const payMut = useMutation({
-    mutationFn: ({ invoiceId, accountId }: { invoiceId: string; accountId?: string }) =>
-      CreditCardsService.payInvoice(card.id, invoiceId, accountId ? { paymentAccountId: accountId } : undefined),
+    mutationFn: ({ invoiceId, accountId, actualDate }: { invoiceId: string; accountId?: string; actualDate?: string }) =>
+      CreditCardsService.payInvoice(card.id, invoiceId, { paymentAccountId: accountId, actualDate }),
     onSuccess: () => { invalidate(); setInvoicePayTarget(null); },
   });
   const revertMut = useMutation({
@@ -714,9 +714,9 @@ function CardDetail({
         accounts={accounts}
         defaultAccountId={card.defaultPaymentAccountId}
         isPaying={payMut.isPending}
-        onConfirm={(accountId) => {
+        onConfirm={(accountId, actualDate) => {
           if (invoicePayTarget) {
-            payMut.mutate({ invoiceId: invoicePayTarget.id, accountId });
+            payMut.mutate({ invoiceId: invoicePayTarget.id, accountId, actualDate });
           }
         }}
       />

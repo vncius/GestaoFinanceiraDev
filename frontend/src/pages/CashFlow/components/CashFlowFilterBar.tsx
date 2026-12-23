@@ -3,7 +3,7 @@ import { Filter, Eraser, Search, Tags, X, MoreHorizontal, Upload, FileSpreadshee
 import { useTranslation } from 'react-i18next';
 import { Category } from '../../../types';
 import { CashFlowTypeFilter } from '../types';
-import { MOVEMENT_TAGS, MovementTag } from '../movements';
+import { MOVEMENT_TAGS, MovementTag, ViewBy } from '../movements';
 import { sortByName } from '../../../utils/sort';
 
 function TypeFilterToggle({
@@ -200,6 +200,44 @@ function TagFilterPopover({
   );
 }
 
+// Como "Já aconteceu" é organizado. "Conta" só existe na visão de todas.
+function ViewByToggle({
+  value,
+  onChange,
+  showAccount,
+}: {
+  value: ViewBy;
+  onChange: (v: ViewBy) => void;
+  showAccount: boolean;
+}) {
+  const { t } = useTranslation('cashFlow');
+  const options: ViewBy[] = ['date', 'category', ...(showAccount ? (['account'] as const) : [])];
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">{t('filterBar.viewBy.label')}</span>
+      <div role="group" aria-label={t('filterBar.viewBy.label')} className="inline-flex rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden">
+        {options.map((option, i) => (
+          <button
+            key={option}
+            type="button"
+            onClick={() => onChange(option)}
+            aria-pressed={value === option}
+            className={`px-3 py-1.5 text-xs font-medium transition-colors ${
+              i > 0 ? 'border-l border-gray-300 dark:border-gray-600' : ''
+            } ${
+              value === option
+                ? 'bg-blue-600 text-white'
+                : 'bg-white dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-600'
+            }`}
+          >
+            {t(`filterBar.viewBy.${option}`)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // Ações sobre o mês inteiro (U11): ficam fora da barra de filtros para não
 // disputar atenção — e "Limpar mês", destrutiva, vai por último e em vermelho.
 function MonthActionsMenu({
@@ -293,6 +331,9 @@ export function CashFlowFilterBar({
   tags,
   onToggleTag,
   onClearTags,
+  viewBy = 'date',
+  onViewByChange,
+  showAccountView = false,
 }: {
   typeFilter: CashFlowTypeFilter;
   onTypeChange: (v: CashFlowTypeFilter) => void;
@@ -313,6 +354,9 @@ export function CashFlowFilterBar({
   tags: Set<MovementTag>;
   onToggleTag: (tag: MovementTag) => void;
   onClearTags: () => void;
+  viewBy?: ViewBy;
+  onViewByChange?: (v: ViewBy) => void;
+  showAccountView?: boolean;
 }) {
   const { t } = useTranslation('cashFlow');
   return (
@@ -348,15 +392,19 @@ export function CashFlowFilterBar({
         onClearAll={onClearCategories}
       />
       <TagFilterPopover selected={tags} onToggle={onToggleTag} onClear={onClearTags} />
-      <MonthActionsMenu
-        onImportStatement={onImportStatement}
-        onExportExcel={onExportExcel}
-        onExportPdf={onExportPdf}
-        exporting={exporting}
-        onClearAll={onClearAll}
-        clearingAll={clearingAll}
-        clearAllDisabled={clearAllDisabled}
-      />
+      {/* Juntos: sem espaço na linha, o menu desce com "Ver por" em vez de sobrar sozinho. */}
+      <div className="flex flex-1 items-center gap-3">
+        {onViewByChange && <ViewByToggle value={viewBy} onChange={onViewByChange} showAccount={showAccountView} />}
+        <MonthActionsMenu
+          onImportStatement={onImportStatement}
+          onExportExcel={onExportExcel}
+          onExportPdf={onExportPdf}
+          exporting={exporting}
+          onClearAll={onClearAll}
+          clearingAll={clearingAll}
+          clearAllDisabled={clearAllDisabled}
+        />
+      </div>
     </div>
   );
 }

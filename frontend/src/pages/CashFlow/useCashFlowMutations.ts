@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CashFlowService, CreateIncomePayload, CreateTransactionPayload } from '../../services/cash-flow.service';
 import { CreditCardsService } from '../../services/credit-cards.service';
-import { CreateTransferPayload, TransfersService } from '../../services/transfers.service';
+import { CreateTransferPayload, TransferScope, TransfersService } from '../../services/transfers.service';
 
 type ScopedDeleteVars = {
   id: string;
@@ -17,6 +17,17 @@ type ScopedUpdateVars<TData> = {
   month?: number;
   year?: number;
 };
+
+// Alvo de uma correção do dia do pagamento.
+export type PaymentDateTarget =
+  | { kind: 'income' | 'payment' | 'extra'; id: string }
+  | { kind: 'transfer'; transferGroupId: string }
+  | { kind: 'invoice'; cardId: string; invoiceId: string };
+
+// `actualDate` ausente = pago agora.
+type SettleVars = { id: string; actualDate?: string };
+
+const dated = (actualDate?: string) => (actualDate ? { actualDate } : undefined);
 
 // Centraliza as ~14 mutations da página de Fluxo de Caixa (entradas,
 // pagamentos, gastos extraordinários e faturas de cartão), todas
@@ -50,6 +61,8 @@ export function useCashFlowMutations({
     qc.invalidateQueries({ queryKey: ['cashFlow'] });
     qc.invalidateQueries({ queryKey: ['dashboard'] });
     qc.invalidateQueries({ queryKey: ['invoiceTax'] });
+    // Compras das faturas (visão por categoria): pagar a fatura muda o estado delas.
+    qc.invalidateQueries({ queryKey: ['cardItems'] });
   };
 
   // Uma transferência toca duas contas — mesmo alcance do invalidate acima,
@@ -67,7 +80,7 @@ export function useCashFlowMutations({
     onSuccess: () => { invalidate(); closeModal(); },
   });
   const receiveItem = useMutation({
-    mutationFn: (id: string) => CashFlowService.receiveIncome(id),
+    mutationFn: ({ id, actualDate }: SettleVars) => CashFlowService.receiveIncome(id, dated(actualDate)),
     onSuccess: invalidate,
   });
   const revertIncome = useMutation({
@@ -91,13 +104,13 @@ export function useCashFlowMutations({
     onSuccess: () => { invalidate(); closeModal(); },
   });
   const payPayment = useMutation({
-    mutationFn: (id: string) => CashFlowService.payPayment(id),
+    mutationFn: ({ id, actualDate }: SettleVars) => CashFlowService.payPayment(id, dated(actualDate)),
     onSuccess: invalidate,
   });
   // Baixa do "Imposto a pagar" com o valor real do DAS (A5).
   const payInvoiceTax = useMutation({
-    mutationFn: ({ id, amountPaid }: { id: string; amountPaid: number }) =>
-      CashFlowService.payPayment(id, { amountPaid }),
+    mutationFn: ({ id, amountPaid, actualDate }: { id: string; amountPaid: number; actualDate?: string }) =>
+      CashFlowService.payPayment(id, { amountPaid, ...dated(actualDate) }),
     onSuccess: invalidate,
   });
   const revertPayment = useMutation({
@@ -121,7 +134,7 @@ export function useCashFlowMutations({
     onSuccess: () => { invalidate(); closeModal(); },
   });
   const payExtra = useMutation({
-    mutationFn: (id: string) => CashFlowService.payExtraExpense(id),
+    mutationFn: ({ id, actualDate }: SettleVars) => CashFlowService.payExtraExpense(id, dated(actualDate)),
     onSuccess: invalidate,
   });
   const revertExtra = useMutation({
@@ -140,8 +153,8 @@ export function useCashFlowMutations({
   // com prefixo amplo, para não deixar o fluxo de caixa da conta pagadora
   // com dados desatualizados.
   const payInvoice = useMutation({
-    mutationFn: ({ cardId, invoiceId, accountId }: { cardId: string; invoiceId: string; accountId?: string }) =>
-      CreditCardsService.payInvoice(cardId, invoiceId, accountId ? { paymentAccountId: accountId } : undefined),
+    mutationFn: ({ cardId, invoiceId, accountId, actualDate }: { cardId: string; invoiceId: string; accountId?: string; actualDate?: string }) =>
+      CreditCardsService.payInvoice(cardId, invoiceId, { paymentAccountId: accountId, actualDate }),
     onSuccess: () => { invalidateTransfer(); clearInvoicePayTarget(); },
   });
   const revertInvoice = useMutation({
@@ -156,12 +169,13 @@ export function useCashFlowMutations({
     onSuccess: () => { invalidateTransfer(); closeModal(); },
   });
   const updateTransfer = useMutation({
-    mutationFn: ({ transferGroupId, data }: { transferGroupId: string; data: Partial<CreateTransferPayload> }) =>
-      TransfersService.update(transferGroupId, data),
+    mutationFn: ({ transferGroupId, data, scope }: { transferGroupId: string; data: Partial<CreateTransferPayload>; scope?: TransferScope }) =>
+      TransfersService.update(transferGroupId, data, scope),
     onSuccess: () => { invalidateTransfer(); closeModal(); },
   });
   const settleTransfer = useMutation({
-    mutationFn: (transferGroupId: string) => TransfersService.settle(transferGroupId),
+    mutationFn: ({ transferGroupId, actualDate }: { transferGroupId: string; actualDate?: string }) =>
+      actualDate ? TransfersService.settle(transferGroupId, actualDate) : TransfersService.settle(transferGroupId),
     onSuccess: invalidateTransfer,
   });
   const revertTransfer = useMutation({
@@ -169,11 +183,22 @@ export function useCashFlowMutations({
     onSuccess: invalidateTransfer,
   });
   const deleteTransfer = useMutation({
-    mutationFn: (transferGroupId: string) => TransfersService.remove(transferGroupId),
-    onSuccess: invalidateTransfer,
+    mutationFn: ({ transferGroupId, scope }: { transferGroupId: string; scope?: TransferScope }) =>
+      TransfersService.remove(transferGroupId, scope),
+    onSuccess: () => { invalidateTransfer(); clearFixedDeleteTarget(); },
+  });
+
+  const setPaymentDate = useMutation({
+    mutationFn: ({ target, actualDate }: { target: PaymentDateTarget; actualDate: string }): Promise<unknown> => {
+      if (target.kind === 'transfer') return TransfersService.setPaymentDate(target.transferGroupId, actualDate);
+      if (target.kind === 'invoice') return CreditCardsService.setInvoicePaymentDate(target.cardId, target.invoiceId, actualDate);
+      return CashFlowService.setPaymentDate(target.kind, target.id, actualDate);
+    },
+    onSuccess: invalidate,
   });
 
   return {
+    setPaymentDate,
     createIncome,
     updateIncome,
     receiveItem,

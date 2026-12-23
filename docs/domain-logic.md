@@ -5,6 +5,7 @@ Este documento centraliza as duas regras de negócio mais não-óbvias do sistem
 ## Convenções gerais
 
 - **Datas**: sempre que uma data ISO precisa ser decomposta em ano/mês/dia, o código faz isso via `string.slice(0, 10).split('-')` (`monthYearOf` em `shared/utils/date.utils.ts`), nunca via `new Date(iso).getMonth()`. Passar por `Date` sofre o deslocamento de fuso horário: `new Date('2026-06-01T00:00:00.000Z')` em UTC-3 vira 31/05 21:00 local, o que classificaria um lançamento do dia 1º de junho como maio.
+- **Hoje e mês atual** são os do usuário (`todayKey` em `shared/utils/user-day.utils.ts`), pelo cabeçalho `X-Time-Zone`, nunca os da máquina do servidor. Decidem o que está atrasado, qual é o mês atual e se uma transferência é futura.
 - **Dinheiro**: todo valor monetário é um inteiro em centavos. `toCents`/`fromCents`/`formatCurrency` em `shared/utils/money.utils.ts`.
 
 ## 1. Fatura de cartão de crédito
@@ -65,9 +66,18 @@ Um lançamento com `recurrence: FIXED` também é gerado sob demanda, mas por um
 4. Se o mês de `latest` já é ≥ ao mês pedido, nada a fazer.
 5. Caso contrário, cria uma ocorrência por mês entre `latest` e o mês pedido, todas com o dia `anchorDay` (com `addMonths(..., anchorDay)`, que faz clamp para o último dia do mês em meses mais curtos — ex.: ancorado no dia 31, fevereiro usa dia 28/29).
 
-Cada nova ocorrência copia os dados de `latest` (categoria, valor, conta, etc.), com `status` resetado para pendente/esperado e o mesmo `recurringGroupId`.
+Cada nova ocorrência copia os dados de `latest` (categoria, valor, conta, etc.), com `status` resetado para pendente/esperado e o mesmo `recurringGroupId`. O `id` é calculado a partir da série e do mês (`occurrenceId`): duas aberturas simultâneas tentam gravar o mesmo id, o índice único `{ tenantId, id }` recusa a segunda e ela segue sem erro.
 
 Isso roda toda vez que `GET /cash-flow` é chamado para um mês (`ensureFixedTransactions`), então a série "alcança" o mês pedido antes de qualquer leitura ou escrita subsequente.
+
+### Transferência fixa mensal
+
+Módulo: `backend/src/modules/transfers/transfers.service.ts` (`ensureMonthlyTransfers`), chamado junto de `ensureFixedTransactions`, que ignora `TRANSFER`. A unidade é o **par**, nunca a perna: cada mês é gravado de uma vez, dentro de uma transação, copiando a última ocorrência da série.
+
+- **Sem duplicar**: os ids do par são calculados a partir da série e do mês, então o índice único `{ tenantId, id }` recusa a segunda gravação do mesmo mês (duas aberturas ao mesmo tempo) e quem perdeu apenas segue.
+- `recurringMonth` ("AAAA-MM") diz qual mês o par representa, mesmo que a data dele seja movida; `recurringDay` guarda o dia combinado (31 continua 31 depois de fevereiro).
+- Mês excluído sozinho fica cancelado e não volta. Série encerrada (`recurringActive: false` em qualquer perna) ou com conta inativa não gera meses novos.
+- **Falta guardar** (`pendingSavings`) = aportes pendentes do mês, de conta comum para reserva. Retirada pendente não reduz; transferência entre contas comuns não entra.
 
 ### Parcelamento em conta
 
@@ -78,8 +88,10 @@ Com `installmentsCount` (2 a 480) na criação, `createWithInstallments` grava a
 Regra única em `frontend/src/utils/month-summary.ts` (`summarizeMonth`), sobre o `CashFlowSummary` do backend:
 
 - **Entrou** = entradas recebidas. **Saiu** = pagamentos + gastos fora do comum + faturas pagas.
-- **Transferência não é ganho nem gasto**: aparece à parte como "Entre suas contas" (recebidas − enviadas) e só quando ≠ 0. Na visão "Todas as contas", transferências entre duas contas ativas se anulam e somem da lista.
-- **Saldo** = saldo inicial + entrou − saiu ± entre suas contas (= `realizedBalance`).
+- **Transferência não é ganho nem gasto**: aparece à parte como "Entre suas contas" (recebidas − enviadas) e só quando ≠ 0. Na visão "Todas as contas", transferências entre duas contas ativas ou encerradas se anulam e somem da lista.
+- **Saldo** = saldo inicial + entrou − saiu ± entre suas contas (= `realizedBalance`). Atualizações de saldo de reserva (`adjustments`, seção 6) somam numa linha própria.
+- **Mês atual**: `realizedBalance` é o saldo real das contas. O que já foi pago ou recebido de meses seguintes entra em linhas próprias (`advanceIncome`, `advanceExpenses`, `advanceTransferInflow`/`advanceTransferOutflow`), zeradas nos outros meses. Nos demais meses o saldo é o fechamento pela data prevista, e o saldo inicial de um mês é sempre o fechamento do anterior.
+- **Reservas** (`isReserve`): em "Todas as contas", saldo e previsto são só o dinheiro **livre** (contas comuns). Guardar e retirar mudam o livre sem contar como saída ou entrada; gasto ou entrada direto na reserva conta em Saiu/Entrou, e `reserveExpenses`/`reserveIncome` compensam no saldo. O Início soma as reservas à parte ("Reservado" e "Total").
 - **Falta receber / Falta pagar** = pendentes **só do mês selecionado** (`pendingIncome`/`pendingExpenses`; faturas com total 0 não contam).
 - **Previsto** = `projectedBalance` = saldo realizado + tudo que ainda está pendente no intervalo. Em mês futuro o intervalo vai do mês atual até o selecionado, e a interface diz isso explicitamente ("Previstos acumulados de out/26 a dez/26").
 
@@ -92,3 +104,25 @@ Plano e decisões em `docs/plano-imposto-nf.md` (revisa a D2 de `docs/refactor-c
 - Gera-se **uma despesa por conta da NF + mês de competência** (`PAYMENT`, `originType = INVOICE_TAX`, `originId = "<accountId>:<AAAA-MM>"`), como a fatura de cartão: criada sob demanda e recalculada do zero, nunca incrementada.
 - Valor = soma de `round(valor × alíquota)` por NF, só NFs pendentes ou recebidas (canceladas e revertidas ficam de fora). Sem NFs, a despesa é cancelada; NF nova a reativa.
 - A despesa não pode ser excluída nem ter o valor editado; o vencimento, a conta pagadora e as observações sim. Com o imposto pago, as NFs do mês ficam travadas até desmarcar o pagamento.
+
+## 5. Encerrar conta
+
+Módulos: `backend/src/modules/accounts/account-closing.service.ts` (impedimentos, encerrar, reabrir) e `closed-account.utils.ts` (`isClosed`, `keepsHistory`, `assertAccountsOpen`).
+
+- **Encerrada** = `active: false` com `closedAt`. **Desativada** = `active: false` sem `closedAt` (de antes desse recurso): segue fora dos consolidados e nada é convertido.
+- **Impedimentos**, conferidos ao abrir a tela e de novo ao encerrar: saldo ≠ 0; lançamento, transferência, imposto (inclusive o das notas dela pago por outra conta) ou fatura pendente em qualquer mês; série fixa ou transferência mensal ativa; cartão ativo pago por ela; reserva guardada nela; reserva automática que sai dela ou entra nela; ser a última conta comum.
+- **Histórico**: "Todas as contas", Início e relatório somam contas ativas e encerradas, e transferência entre elas continua sendo entre contas próprias. Por isso os números não mudam ao encerrar.
+- **Travas** (`409 account.closed`): nada novo entra nela; item antigo não é revertido, excluído nem muda de valor, conta, repetição ou nota fiscal. Fatura paga por ela não reabre nem recebe compra. Descrição, categoria, observações e dia do pagamento continuam editáveis, porque não mexem no saldo.
+- **Reabrir** limpa `closedAt`. Se a reserva estava guardada numa conta que já não serve, volta como fora das contas.
+
+## 6. Atualizar o saldo de uma reserva
+
+Módulos: `backend/src/modules/accounts/balance-updates.service.ts` (regras) e `reserve-history.utils.ts` (linha do tempo e resumo por mês). Tela: `frontend/src/components/reserve/ReserveBalanceModal.tsx`.
+
+- O usuário informa quanto há na reserva numa data. Grava-se um `ADJUSTMENT` já efetivado com **só a diferença**: positiva entra (`targetAccountId`, `RECEIVED`), negativa sai (`sourceAccountId`, `PAID`), zero fica registrada (mês conferido). O motivo vai em `notes`, que é criptografado.
+- **Saldo anterior e novo são calculados**, nunca gravados. A linha do tempo ordena tudo o que foi feito pelo dia real. No mesmo dia, a atualização vale pelo que já estava feito quando foi salva; com data passada, fica no fim daquele dia. O que veio depois soma por cima.
+- **Não é entrada nem gasto**: fora de Entrou, Saiu, Falta pagar, Falta guardar, categorias e evolução. Entra no saldo da reserva, no Reservado e no Total; o livre não muda. Os fechamentos da reserva somam `summary.adjustments`.
+- Corrigir recalcula a diferença daquela atualização; as seguintes mantêm a própria diferença, então os saldos depois dela se deslocam. Excluir cancela o lançamento.
+- O resumo por mês do histórico usa o **dia em que cada coisa foi feita**; o de Movimentações usa o mês previsto. Os dois só divergem quando algo foi feito num mês diferente do previsto.
+- Só reservas ativas são atualizadas. Conta encerrada recusa tudo (`409 account.closed`); quem deixou de ser reserva só permite excluir, e aí as atualizações antigas aparecem no resumo de "Todas as contas", para a soma fechar.
+- "Limpar mês" não apaga atualizações de saldo.

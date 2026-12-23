@@ -1,4 +1,4 @@
-import { FinancialTransaction, TransactionStatus } from '../financial-transactions/financial-transactions.types';
+import { FinancialTransaction, RecurrenceType, TransactionStatus } from '../financial-transactions/financial-transactions.types';
 import { CreditCard, CreditCardInvoice } from '../credit-cards/credit-cards.types';
 import { Account } from '../accounts/accounts.types';
 
@@ -10,6 +10,8 @@ export interface CashFlowDataset {
   accounts: Account[];
   invoices: CreditCardInvoice[];
   cards: CreditCard[];
+  // Dia de hoje no fuso do usuário ("AAAA-MM-DD"): define o mês atual.
+  today: string;
 }
 
 // Resposta de GET /cash-flow/invoice-tax/:id.
@@ -49,15 +51,30 @@ export interface TransferFlowItem {
   notes: string | null;
   counterpartAccountId: string;
   counterpartAccountName: string;
+  // Conta comum ↔ reserva: `direction` OUT guarda, IN retira. Falso na visão
+  // da própria reserva, onde é uma transferência como as outras.
+  isReserveMove: boolean;
   // Perna gerada automaticamente por uma regra de reserva (E8), não por uma
   // transferência manual — badge própria no frontend.
   isAutoReserve: boolean;
+  // FIXED = transferência fixa mensal (editar e excluir pedem o escopo).
+  recurrence: RecurrenceType;
+}
+
+// Atualização de saldo de uma reserva (ADJUSTMENT): não é entrada nem gasto.
+export interface AdjustmentFlowItem {
+  id: string;
+  accountId: string;
+  // Diferença com sinal; zero quando o saldo só foi conferido.
+  amount: number;
+  date: string;
+  reason: string | null;
 }
 
 export interface CashFlowSummary {
   initialBalance: number;
-  // Base da projeção: saldo já realizado até o fim do mês selecionado (igual
-  // a realizedBalance). projectedBalance = esta base + previstos pendentes.
+  // Base da projeção: do mês atual em diante, o saldo real da conta; em mês
+  // passado, realizedBalance. projectedBalance = esta base + previstos pendentes.
   projectedInitialBalance: number;
   expectedIncome: number;
   receivedIncome: number;
@@ -74,6 +91,10 @@ export interface CashFlowSummary {
   pendingIncomeCount: number;
   pendingExpenses: number;
   pendingExpensesCount: number;
+  // "Falta guardar": transferências pendentes do mês de conta comum para reserva.
+  // Fora de pendingExpenses; retirada pendente não abate. Zero na própria reserva.
+  pendingSavings: number;
+  pendingSavingsCount: number;
   // Transferências sob a ótica da conta selecionada (perna que entra / que
   // sai, efetiva e prevista). Ficam em campos próprios, fora de
   // receivedIncome/paid*: transferência não é ganho nem gasto. O frontend as
@@ -83,7 +104,32 @@ export interface CashFlowSummary {
   expectedTransferInflow: number;
   transferOutflow: number;
   expectedTransferOutflow: number;
+  // Já pago/recebido, mas de meses depois do atual (transferências à parte).
+  // Só no mês atual; zero nos demais. O saldo inicial do mês seguinte não os
+  // inclui: lá eles contam no mês a que pertencem.
+  advanceIncome: number;
+  advanceExpenses: number;
+  advanceTransferInflow: number;
+  advanceTransferOutflow: number;
+  // Parte das transferências acima feita com reservas, com sinal (guardar é
+  // negativo, retirar é positivo). Zero na visão da própria reserva.
+  reserveTransfers: number;
+  expectedReserveTransfers: number;
+  advanceReserveTransfers: number;
+  // Atualizações de saldo do mês, com sinal: fora de entradas, saídas e
+  // transferências, mas dentro do saldo. Em "Todas as contas" as das reservas
+  // não contam (o saldo é só o livre).
+  adjustments: number;
+  // Só em "Todas as contas": parte das entradas e saídas (faturas incluídas) que
+  // aconteceu direto numa reserva. Contam em receivedIncome/paid*/pending*, mas
+  // não mexem no saldo, que é só o das contas comuns; estes campos fecham a soma.
+  reserveIncome: number;
+  expectedReserveIncome: number;
+  reserveExpenses: number;
+  expectedReserveExpenses: number;
   projectedBalance: number;
+  // Mês atual: saldo real da conta (igual a calcAccountBalance), já com os
+  // adiantados. Demais meses: fechamento do mês pela data prevista.
   realizedBalance: number;
 }
 
@@ -102,5 +148,7 @@ export interface CashFlowResponse {
   extraExpenses: FinancialTransaction[];
   transfers: TransferFlowItem[];
   creditCards: CreditCardInvoice[];
+  // Vazio em "Todas as contas".
+  adjustments: AdjustmentFlowItem[];
   summary: CashFlowSummary;
 }

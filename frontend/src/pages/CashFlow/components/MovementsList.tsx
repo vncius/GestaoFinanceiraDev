@@ -6,8 +6,10 @@ import {
   CreditCard,
   Lock,
   Pencil,
+  PiggyBank,
   Plus,
   Repeat,
+  Scale,
   Trash2,
   TrendingDown,
   TrendingUp,
@@ -15,19 +17,22 @@ import {
 import { Button } from '../../../components/ui/Button';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { IconActionButton } from '../../../components/ui/IconActionButton';
+import { LoadingSpinner } from '../../../components/ui/LoadingSpinner';
 import { PaidToggle } from '../../../components/ui/PaidToggle';
-import { formatCurrency } from '../../../utils/money';
-import { formatDate } from '../../../utils/date';
-import { MovementGroups, MovementItem } from '../movements';
+import { formatCurrency, formatSigned } from '../../../utils/money';
+import { formatDate, formatDateShort, formatDayHeading } from '../../../utils/date';
+import { dayKey, DoneGroup, groupedDay, isOverdue, movementDay, MovementGroups, MovementItem, splitByDay } from '../movements';
 import { formatRateBps } from '../../../utils/invoice-tax';
 
 export type NewMovementKind = 'income' | 'payment' | 'extra' | 'transfer';
 export type RowBusy = 'toggle' | 'delete' | null;
 
 const CARD = 'bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700';
+const LIST = 'divide-y divide-gray-50 dark:divide-gray-700/60';
 
-function Badge({ children, tone = 'gray' }: { children: React.ReactNode; tone?: 'gray' | 'teal' | 'orange' | 'purple' | 'amber' }) {
+function Badge({ children, tone = 'gray' }: { children: React.ReactNode; tone?: 'gray' | 'teal' | 'orange' | 'purple' | 'amber' | 'red' }) {
   const TONES = {
+    red: 'bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-400 uppercase',
     amber: 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400',
     gray: 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300',
     teal: 'bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-400',
@@ -42,6 +47,8 @@ function Badge({ children, tone = 'gray' }: { children: React.ReactNode; tone?: 
 }
 
 function KindIcon({ item }: { item: MovementItem }) {
+  if (item.reserveMove) return <PiggyBank size={15} className="text-gray-400 dark:text-gray-500" />;
+  if (item.kind === 'adjustment') return <Scale size={15} className="text-gray-400 dark:text-gray-500" />;
   if (item.kind === 'transfer') return <ArrowLeftRight size={15} className="text-gray-400 dark:text-gray-500" />;
   if (item.kind === 'invoice' || item.kind === 'cardItem') return <CreditCard size={15} className="text-purple-500" />;
   if (item.direction === 'in') return <TrendingUp size={15} className="text-green-500" />;
@@ -55,6 +62,7 @@ function MovementRow({
   accountName,
   busy,
   locked,
+  groupedYear,
   onToggle,
   onEdit,
   onDelete,
@@ -65,6 +73,9 @@ function MovementRow({
   accountName: string | null;
   busy: RowBusy;
   locked: boolean;
+  // Fora da visão por data não há título de dia: a linha mostra a própria data
+  // (com o ano só quando não for o do mês em tela).
+  groupedYear?: number;
   onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -73,8 +84,27 @@ function MovementRow({
   const rowLocked = locked || busy !== null;
   const isTransfer = item.kind === 'transfer';
   const isInvoice = item.kind === 'invoice';
-  // Compra no cartão: só leitura aqui, quem a edita é a tela do cartão.
+  // Compra no cartão: só leitura aqui, quem a edita é a tela do cartão. A
+  // diferença de fatura (visão por categoria) também.
   const isCardItem = item.kind === 'cardItem';
+  // Atualização de saldo já nasce feita: não há o que marcar como pago.
+  const isAdjustment = item.kind === 'adjustment';
+  const noToggle = isCardItem || isAdjustment || !!item.isDifference;
+
+  // Já aconteceu: o dia está no título do bloco, a linha só diz o que difere
+  // dele (vencimento, ou a data da compra no cartão).
+  const day = movementDay(item);
+  const shortDate = (iso: string) => (iso.slice(0, 4) === day.slice(0, 4) ? formatDateShort(iso) : formatDate(iso));
+  const doneNote = isCardItem
+    ? t('movements.purchasedOn', { date: shortDate(item.displayDate ?? item.date) })
+    : dayKey(item.date) !== day
+    ? t(item.direction === 'out' && !isTransfer ? 'movements.dueWas' : 'movements.expectedWas', { date: shortDate(item.date) })
+    : null;
+  // Na compra no cartão a nota "compra DD/MM" já é a data.
+  const ownDate =
+    groupedYear !== undefined && !isCardItem
+      ? groupedDay(item).startsWith(`${groupedYear}-`) ? formatDateShort(groupedDay(item)) : formatDate(groupedDay(item))
+      : null;
 
   const toggleTitles = isTransfer
     ? { paid: t('transferGrid.revert'), unpaid: t('transferGrid.settle') }
@@ -84,7 +114,7 @@ function MovementRow({
     ? { paid: t('entriesGrid.toggle.revertReceived'), unpaid: t('entriesGrid.toggle.markReceived') }
     : { paid: t('grid.toggle.revertPaid'), unpaid: t('transactionGrid.toggle.markPaid') };
 
-  const amountColor = isTransfer
+  const amountColor = isTransfer || isAdjustment
     ? 'text-gray-600 dark:text-gray-300'
     : item.direction === 'in'
     ? 'text-green-700 dark:text-green-400'
@@ -100,7 +130,7 @@ function MovementRow({
       onClick={() => { if (!rowLocked) onEdit(); }}
     >
       <div onClick={(e) => e.stopPropagation()} className="shrink-0">
-        {isCardItem ? (
+        {noToggle ? (
           <span className="block w-[26px] sm:w-[30px]" aria-hidden />
         ) : (
           <PaidToggle
@@ -117,11 +147,18 @@ function MovementRow({
       <div className="shrink-0"><KindIcon item={item} /></div>
 
       <div className="min-w-0 flex-1">
-        <p className={`text-sm font-medium truncate ${item.settled ? 'text-gray-500 dark:text-gray-400' : 'text-gray-800 dark:text-gray-100'}`}>
-          {isInvoice ? t('movements.invoiceOf', { card: item.description }) : item.description}
+        <p className={`text-sm truncate ${item.reserveMove ? '' : 'font-medium'} ${item.settled || item.reserveMove ? 'text-gray-500 dark:text-gray-400' : 'text-gray-800 dark:text-gray-100'}`}>
+          {isInvoice ? t('movements.invoiceOf', { card: item.description }) : item.title ?? item.description}
         </p>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5 text-xs text-gray-400 dark:text-gray-500">
-          <span className={overdue ? 'text-red-600 dark:text-red-400 font-medium' : ''}>{formatDate(item.displayDate ?? item.date)}</span>
+          {ownDate && <span className="font-medium text-gray-500 dark:text-gray-400">{ownDate}</span>}
+          {item.settled ? (
+            doneNote && <span>{doneNote}</span>
+          ) : (
+            <span className={overdue ? 'text-red-600 dark:text-red-400 font-medium' : ''}>{formatDate(item.displayDate ?? item.date)}</span>
+          )}
+          {item.title && item.description && <span className="truncate max-w-[12rem]">{item.description}</span>}
+          {overdue && <Badge tone="red">{t('movements.badges.overdue')}</Badge>}
           {accountName && <Badge tone="gray">{accountName}</Badge>}
           {categoryName && <span className="truncate max-w-[10rem]">{categoryName}</span>}
           {item.isFixed && (
@@ -131,7 +168,7 @@ function MovementRow({
           {item.kind === 'extra' && <Badge tone="orange">{t('movements.badges.extra')}</Badge>}
           {isInvoice && <Badge tone="purple">{t('movements.badges.card')}</Badge>}
           {isCardItem && <Badge tone="purple"><CreditCard size={10} />{item.cardName}</Badge>}
-          {isTransfer && (
+          {isTransfer && !item.reserveMove && (
             <Badge>
               {item.direction === 'in'
                 ? t('transferGrid.fromLabel', { account: item.counterpartAccountName })
@@ -154,8 +191,11 @@ function MovementRow({
         </div>
       </div>
 
-      <span className={`shrink-0 text-sm font-semibold whitespace-nowrap ${amountColor}`}>
-        {item.direction === 'in' ? '+' : '−'} {formatCurrency(item.amount)}
+      <span className={`shrink-0 text-sm ${item.reserveMove ? 'font-medium' : 'font-semibold'} whitespace-nowrap ${amountColor}`}>
+        {/* "Guardar"/"Retirar" já diz o sentido, e o valor não soma em Entrou/Saiu. */}
+        {isAdjustment
+          ? formatSigned(item.direction === 'in' ? item.amount : -item.amount)
+          : <>{!item.reserveMove && (item.direction === 'in' ? '+ ' : '− ')}{formatCurrency(item.amount)}</>}
       </span>
 
       <div
@@ -165,7 +205,8 @@ function MovementRow({
         }`}
       >
         <IconActionButton
-          title={isInvoice || isCardItem ? t('creditCardsGrid.actions.openInvoice') : t('grid.actions.edit')}
+          // Fatura paga abre a correção da data; o resto da fatura, a tela do cartão.
+          title={isCardItem || item.isDifference || (isInvoice && !item.settled) ? t('creditCardsGrid.actions.openInvoice') : t('grid.actions.edit')}
           onClick={onEdit}
           disabled={rowLocked}
           className="text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -188,7 +229,7 @@ function MovementRow({
   );
 }
 
-function NewMenu({ onNew, canTransfer, disabled }: { onNew: (kind: NewMovementKind) => void; canTransfer: boolean; disabled: boolean }) {
+function NewMenu({ onNew, canTransfer, canReceive, disabled }: { onNew: (kind: NewMovementKind) => void; canTransfer: boolean; canReceive: boolean; disabled: boolean }) {
   const { t } = useTranslation('cashFlow');
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -201,7 +242,7 @@ function NewMenu({ onNew, canTransfer, disabled }: { onNew: (kind: NewMovementKi
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const options: NewMovementKind[] = ['income', 'payment', 'extra', ...(canTransfer ? (['transfer'] as const) : [])];
+  const options: NewMovementKind[] = [...(canReceive ? (['income'] as const) : []), 'payment', 'extra', ...(canTransfer ? (['transfer'] as const) : [])];
 
   return (
     <div className="relative" ref={ref}>
@@ -226,22 +267,55 @@ function NewMenu({ onNew, canTransfer, disabled }: { onNew: (kind: NewMovementKi
   );
 }
 
+// Cabeçalho de um grupo da visão por categoria ou conta: nome, quantidade e
+// subtotal. Transferências não têm sinal (não são ganho nem gasto); atualizações
+// de saldo têm, mas em tom neutro.
+function SubtotalHeader({ group, name }: { group: DoneGroup; name: string }) {
+  const { t } = useTranslation('cashFlow');
+  const unsigned = group.type === 'transfers';
+  const neutral = unsigned || group.type === 'adjustments';
+  return (
+    <div className="px-3 sm:px-5 py-1.5 bg-gray-50 dark:bg-gray-700/30">
+      <div className="flex items-baseline justify-between gap-3">
+        <h4 className="min-w-0 truncate text-sm font-semibold text-gray-700 dark:text-gray-200">
+          {name} <span className="font-normal text-gray-400 dark:text-gray-500">({group.items.length})</span>
+        </h4>
+        <span
+          className={`shrink-0 text-sm font-semibold whitespace-nowrap ${
+            neutral
+              ? 'text-gray-600 dark:text-gray-300'
+              : group.total > 0
+              ? 'text-green-700 dark:text-green-400'
+              : 'text-red-600 dark:text-red-400'
+          }`}
+        >
+          {unsigned ? formatCurrency(group.total) : formatSigned(group.total)}
+        </span>
+      </div>
+      {/* Conta com entrada e saída: o líquido sozinho esconderia os dois. */}
+      {group.income !== 0 && group.expenses !== 0 && (
+        <p className="text-xs text-right text-gray-500 dark:text-gray-400">
+          {t('movements.groupTotals', { income: formatCurrency(group.income), expenses: formatCurrency(group.expenses) })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Group({
   title,
   items,
-  overdue = false,
   collapsible = false,
   expanded = true,
   onToggleExpanded,
-  render,
+  children,
 }: {
   title: string;
   items: MovementItem[];
-  overdue?: boolean;
   collapsible?: boolean;
   expanded?: boolean;
   onToggleExpanded?: () => void;
-  render: (item: MovementItem) => React.ReactNode;
+  children: React.ReactNode;
 }) {
   if (items.length === 0) return null;
   const heading = (
@@ -253,9 +327,7 @@ function Group({
       <span className="font-normal text-gray-400 dark:text-gray-500">({items.length})</span>
     </>
   );
-  const headingClass = `flex items-center gap-1.5 px-3 sm:px-5 py-2 text-xs font-semibold uppercase tracking-wider ${
-    overdue ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'
-  }`;
+  const headingClass = 'flex items-center gap-1.5 px-3 sm:px-5 py-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400';
   return (
     <div>
       {collapsible ? (
@@ -265,7 +337,7 @@ function Group({
       ) : (
         <h3 className={headingClass}>{heading}</h3>
       )}
-      {expanded && <ul className="divide-y divide-gray-50 dark:divide-gray-700/60">{items.map(render)}</ul>}
+      {expanded && children}
     </div>
   );
 }
@@ -277,13 +349,17 @@ export function MovementsList({
   locked,
   doneExpanded,
   onToggleDone,
+  year,
   canTransfer,
+  canReceive = true,
   onNew,
   onToggle,
   onEdit,
   onDelete,
   emptyMessage,
   accountNames,
+  doneGroups,
+  doneStatus,
 }: {
   groups: MovementGroups;
   categoryNames: Map<string, string>;
@@ -291,8 +367,13 @@ export function MovementsList({
   locked: boolean;
   doneExpanded: boolean;
   onToggleDone: () => void;
+  // Ano do mês em tela: o título do dia só mostra o ano quando for outro.
+  year: number;
   canTransfer: boolean;
-  onNew: (kind: NewMovementKind) => void;
+  // Falso na tela de uma reserva: ela recebe por transferência.
+  canReceive?: boolean;
+  // Ausente = lista só de consulta (conta encerrada ou desativada).
+  onNew?: (kind: NewMovementKind) => void;
   onToggle: (item: MovementItem) => void;
   onEdit: (item: MovementItem) => void;
   onDelete: (item: MovementItem) => void;
@@ -300,17 +381,33 @@ export function MovementsList({
   emptyMessage?: string;
   // Só na visão "Todas as contas": mostra a conta de cada lançamento.
   accountNames?: Map<string, string>;
+  // "Ver por" categoria ou conta: os mesmos itens de groups.done, agrupados.
+  doneGroups?: DoneGroup[];
+  // As compras do cartão ainda não chegaram: sem elas os subtotais mentiriam.
+  doneStatus?: 'loading' | 'error';
 }) {
-  const { t } = useTranslation('cashFlow');
-  const total = groups.overdue.length + groups.upcoming.length + groups.done.length;
+  const { t, i18n } = useTranslation('cashFlow');
+  const total = groups.pending.length + groups.done.length;
 
-  const row = (overdue: boolean) => (item: MovementItem) => (
+  const groupName = (group: DoneGroup) => {
+    if (group.type === 'transfers') return t('movements.viewGroups.transfers');
+    if (group.type === 'adjustments') return t('movements.viewGroups.adjustments');
+    if (group.type === 'difference') return t('movements.viewGroups.difference');
+    if (group.type === 'account') {
+      return (group.id && accountNames?.get(group.id)) || t('movements.viewGroups.noAccount');
+    }
+    return (group.id && categoryNames.get(group.id)) || t('movements.focus.noCategory');
+  };
+
+  // `group`: a linha está num grupo por categoria ou conta, que já diz o nome.
+  const row = (item: MovementItem, group?: DoneGroup) => (
     <MovementRow
       key={item.key}
       item={item}
-      overdue={overdue}
-      categoryName={item.categoryId ? categoryNames.get(item.categoryId) ?? null : null}
-      accountName={accountNames && item.accountId ? accountNames.get(item.accountId) ?? null : null}
+      overdue={isOverdue(item)}
+      categoryName={item.categoryId && group?.type !== 'category' ? categoryNames.get(item.categoryId) ?? null : null}
+      accountName={accountNames && item.accountId && group?.type !== 'account' ? accountNames.get(item.accountId) ?? null : null}
+      groupedYear={group ? year : undefined}
       busy={rowBusy(item)}
       locked={locked}
       onToggle={() => onToggle(item)}
@@ -325,23 +422,45 @@ export function MovementsList({
         <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">
           {t('movements.title')} <span className="font-normal text-gray-400 dark:text-gray-500">({total})</span>
         </h2>
-        <NewMenu onNew={onNew} canTransfer={canTransfer} disabled={locked} />
+        {onNew && <NewMenu onNew={onNew} canTransfer={canTransfer} canReceive={canReceive} disabled={locked} />}
       </div>
 
       {total === 0 ? (
         <EmptyState title={emptyMessage ?? t('movements.empty')} />
       ) : (
         <div className="py-1">
-          <Group title={t('movements.groups.overdue')} items={groups.overdue} overdue render={row(true)} />
-          <Group title={t('movements.groups.upcoming')} items={groups.upcoming} render={row(false)} />
+          <Group title={t('movements.groups.pending')} items={groups.pending}>
+            <ul className={LIST}>{groups.pending.map((item) => row(item))}</ul>
+          </Group>
           <Group
             title={t('movements.groups.done')}
             items={groups.done}
             collapsible
             expanded={doneExpanded}
             onToggleExpanded={onToggleDone}
-            render={row(false)}
-          />
+          >
+            {doneStatus === 'loading' ? (
+              <LoadingSpinner className="!py-6" message={t('movements.viewGroups.loading')} />
+            ) : doneStatus === 'error' ? (
+              <p role="alert" className="px-3 sm:px-5 py-4 text-sm text-red-600 dark:text-red-400">{t('movements.viewGroups.error')}</p>
+            ) : doneGroups ? (
+              doneGroups.map((group) => (
+                <div key={group.key}>
+                  <SubtotalHeader group={group} name={groupName(group)} />
+                  <ul className={LIST}>{group.items.map((item) => row(item, group))}</ul>
+                </div>
+              ))
+            ) : (
+              splitByDay(groups.done).map(({ day, items }) => (
+                <div key={day}>
+                  <h4 className="px-3 sm:px-5 py-1 bg-gray-50 dark:bg-gray-700/30 text-xs font-medium text-gray-500 dark:text-gray-400">
+                    {formatDayHeading(day, year, i18n.language)}
+                  </h4>
+                  <ul className={LIST}>{items.map((item) => row(item))}</ul>
+                </div>
+              ))
+            )}
+          </Group>
         </div>
       )}
     </section>

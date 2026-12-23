@@ -26,6 +26,8 @@ import { createAiProvider } from './modules/ai/create-ai-provider';
 import { AuthService } from './modules/auth/auth.service';
 import { AuditLogService } from './modules/audit-log/audit-log.service';
 import { AccountsService } from './modules/accounts/accounts.service';
+import { AccountClosingService } from './modules/accounts/account-closing.service';
+import { BalanceUpdatesService } from './modules/accounts/balance-updates.service';
 import { AccountTypesService } from './modules/account-types/account-types.service';
 import { CategoriesService } from './modules/categories/categories.service';
 import { SettingsService } from './modules/settings/settings.service';
@@ -83,7 +85,14 @@ export const aiProvider = createAiProvider(aiConfig);
 // ─── Serviços ───────────────────────────────────────────────────────────────────
 
 export const auditLogService = new AuditLogService(auditLogRepo);
-const accountsService = new AccountsService(accountsRepo, creditCardsRepo);
+const accountsService = new AccountsService(accountsRepo);
+const accountClosingService = new AccountClosingService(
+  accountsRepo,
+  transactionsRepo,
+  creditCardsRepo,
+  creditCardInvoicesRepo,
+);
+const balanceUpdatesService = new BalanceUpdatesService(accountsRepo, transactionsRepo);
 const accountTypesService = new AccountTypesService(accountTypesRepo);
 const categoriesService = new CategoriesService(categoriesRepo);
 const settingsService = new SettingsService(settingsRepo);
@@ -191,7 +200,7 @@ export const controllers = {
     auditLogService,
     new AccountDeletionService(backupService, usersRepo, auditLogRepo, authService),
   ),
-  accounts: new AccountsController(accountsService),
+  accounts: new AccountsController(accountsService, accountClosingService, balanceUpdatesService),
   accountTypes: new AccountTypesController(accountTypesService),
   categories: new CategoriesController(categoriesService),
   settings: new SettingsController(settingsService),

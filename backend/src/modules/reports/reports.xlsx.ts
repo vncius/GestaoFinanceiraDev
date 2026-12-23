@@ -32,6 +32,7 @@ export async function buildStatementXlsx(report: StatementReport, lang: ReportLa
   buildLineSheet(wb, report, L, 'expenses');
   buildCards(wb, report, L);
   buildTransfers(wb, report, L);
+  buildAdjustments(wb, report, L);
   const pie = buildCategories(wb, report, L);
   const evolution = buildEvolution(wb, report, L);
 
@@ -88,12 +89,34 @@ function buildSummary(wb: ExcelJS.Workbook, r: StatementReport, L: ReportLabels)
 
   const s = r.summary;
   styleHeader(ws.addRow([L.indicator, L.expected, L.realized]));
+  const advanceRows: [string, null, number][] = [
+    [L.advanceIncome, null, s.advanceIncome],
+    [L.advanceExpenses, null, -s.advanceExpenses],
+    [L.advanceBetweenAccounts, null, s.advanceTransferInflow - s.advanceTransferOutflow - s.advanceReserveTransfers],
+    [L.advanceReserveTransfers, null, s.advanceReserveTransfers],
+  ];
+  // Com sinal, para cada coluna somar até o saldo final. O que foi pago ou
+  // recebido direto na reserva está em Entradas/Saídas e é devolvido aqui, porque
+  // o saldo é só o dinheiro livre.
+  const reserveRows: [string, number, number][] = [
+    [L.reserveTransfers, s.expectedReserveTransfers, s.reserveTransfers],
+    [L.reserveExpenses, s.expectedReserveExpenses, s.reserveExpenses],
+    [L.reserveIncome, -s.expectedReserveIncome, -s.reserveIncome],
+  ];
   const rows: [string, number | null, number][] = [
-    [L.initialBalance, null, s.initialBalance],
+    [r.showsFree ? L.freeInitial : L.initialBalance, null, s.initialBalance],
     [L.incomeTotal, s.expectedIncome, s.receivedIncome],
     [L.expenseTotal, -(s.expectedPayments + s.expectedExtraExpenses + s.creditCardInvoices), -(s.paidPayments + s.paidExtraExpenses + s.paidCreditCardInvoices)],
-    [L.betweenAccounts, s.expectedTransferInflow - s.expectedTransferOutflow, s.transferInflow - s.transferOutflow],
-    [L.finalBalance, s.projectedBalance, s.realizedBalance],
+    [
+      L.betweenAccounts,
+      s.expectedTransferInflow - s.expectedTransferOutflow - s.expectedReserveTransfers,
+      s.transferInflow - s.transferOutflow - s.reserveTransfers,
+    ],
+    ...reserveRows.filter(([, expected, realized]) => expected !== 0 || realized !== 0),
+    ...(s.adjustments !== 0 ? [[L.adjustments, null, s.adjustments] as [string, null, number]] : []),
+    // Só no mês atual e só quando houver, como na tela.
+    ...advanceRows.filter(([, , value]) => value !== 0),
+    [r.showsFree ? L.freeFinal : L.finalBalance, s.projectedBalance, s.realizedBalance],
   ];
   rows.forEach(([label, expected, realized], i) => {
     const row = ws.addRow([label, expected === null ? null : reais(expected), reais(realized)]);
@@ -107,7 +130,32 @@ function buildSummary(wb: ExcelJS.Workbook, r: StatementReport, L: ReportLabels)
 
   blockRow(ws, L.balanceByAccount, 3);
   styleHeader(ws.addRow([L.account, L.initial, L.final]));
-  r.accounts.forEach((a) => money(ws.addRow([a.name, reais(a.initialBalance), reais(a.balance)]), 2, 3));
+  const accountRow = (name: string, items: StatementReport['accounts'], bold = false): void => {
+    const sum = (key: 'initialBalance' | 'balance') => reais(items.reduce((acc, a) => acc + a[key], 0));
+    const row = ws.addRow([name, sum('initialBalance'), sum('balance')]);
+    money(row, 2, 3);
+    if (bold) row.font = { bold: true };
+  };
+  const reserves = r.accounts.filter((a) => a.isReserve);
+  const regular = r.accounts.filter((a) => !a.isReserve);
+  // Sem reserva (ou só uma conta no escopo), a lista simples de sempre.
+  if (reserves.length === 0 || regular.length === 0) {
+    r.accounts.forEach((a) => accountRow(a.name, [a]));
+    return;
+  }
+  regular.forEach((a) => accountRow(a.name, [a]));
+  accountRow(L.free, regular, true);
+  ws.addRow([]);
+  blockRow(ws, L.reserves, 3);
+  reserves.forEach((a) => accountRow(`${a.name} (${L.heldIn}: ${a.heldInAccountName ?? L.outsideAccounts})`, [a]));
+  accountRow(L.reserved, reserves, true);
+  accountRow(L.total, r.accounts, true);
+}
+
+function transferDescription(t: StatementReport['transfers'][number], L: ReportLabels): string {
+  if (!t.reserveMove) return t.description;
+  const action = t.reserveMove.kind === 'save' ? L.saveTo : L.withdrawFrom;
+  return `${action}: ${t.reserveMove.reserveName} (${t.description})`;
 }
 
 type Cell = string | number | Date | null;
@@ -239,7 +287,7 @@ function buildTransfers(wb: ExcelJS.Workbook, r: StatementReport, L: ReportLabel
     style: { theme: 'TableStyleMedium2', showRowStripes: true },
     columns: [L.date, L.description, L.from, L.to, L.amount, L.status, L.autoReserve].map((name) => ({ name, filterButton: true })),
     rows: r.transfers.map((t) => [
-      toDate(t.date), t.description, t.fromAccountName, t.toAccountName,
+      toDate(t.date), transferDescription(t, L), t.fromAccountName, t.toAccountName,
       reais(t.direction === 'in' ? t.amount : -t.amount),
       t.settled ? L.paid : L.toPay, t.autoReserve ? L.yes : L.no,
     ]),
@@ -250,6 +298,23 @@ function buildTransfers(wb: ExcelJS.Workbook, r: StatementReport, L: ReportLabel
     row.getCell(5).numFmt = MONEY_FMT;
     if (t.direction === 'out') row.getCell(5).font = { color: { argb: RED } };
   });
+  ws.views = [{ state: 'frozen', ySplit: 1 }];
+}
+
+// Só existe quando alguma reserva do escopo teve o saldo atualizado no mês.
+function buildAdjustments(wb: ExcelJS.Workbook, r: StatementReport, L: ReportLabels): void {
+  if (r.adjustments.length === 0) return;
+  const ws = wb.addWorksheet(sheetName(L.sheets.adjustments));
+  setWidths(ws, [12, 28, 44, 16]);
+  styleHeader(ws.addRow([L.date, L.account, L.reason, L.amount]));
+  r.adjustments.forEach((a) => {
+    const row = ws.addRow([toDate(a.date), a.accountName, a.reason ?? '', reais(a.amount)]);
+    row.getCell(1).numFmt = DATE_FMT;
+    money(row, 4);
+  });
+  const total = ws.addRow([L.total, '', '', reais(r.adjustments.reduce((sum, a) => sum + a.amount, 0))]);
+  total.font = { bold: true };
+  money(total, 4);
   ws.views = [{ state: 'frozen', ySplit: 1 }];
 }
 

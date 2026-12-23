@@ -87,6 +87,11 @@ export const receiveActionSchema = z
   })
   .optional();
 
+// Correção do dia de algo já pago ou recebido (vale para transferência e fatura).
+export const paymentDateSchema = z.object({
+  actualDate: z.string({ required_error: 'validation.date.required' }),
+});
+
 export type CashFlowQuery = z.infer<typeof cashFlowQuerySchema>;
 export type AccountContextQuery = z.infer<typeof accountContextQuerySchema>;
 export type CreateTransactionInput = z.infer<typeof createTransactionSchema>;

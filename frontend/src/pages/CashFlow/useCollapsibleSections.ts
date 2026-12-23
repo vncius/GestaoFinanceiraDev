@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 
-// Hoje só o grupo Concluídos da lista é recolhível; chaves antigas das grids
-// que ainda estejam no localStorage são simplesmente ignoradas.
-export type CashFlowSection = 'done';
+// Hoje só o bloco "Já aconteceu" da lista é recolhível. Chaves antigas (das
+// grids e do "Concluídos", que começava fechado) são ignoradas.
+export type CashFlowSection = 'happened';
 type OverrideKey = `${CashFlowSection}:${'empty' | 'filled'}`;
 type Overrides = Partial<Record<OverrideKey, boolean>>;
 
