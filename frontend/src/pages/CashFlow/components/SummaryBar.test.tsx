@@ -114,7 +114,8 @@ describe('SummaryBar', () => {
       expect(screen.queryByText(label)).toBeNull();
     }
     expect(screen.getByText('Saldo')).toBeTruthy();
-    expect(screen.getByText('Previsto')).toBeTruthy();
+    // Sem pendências, repetiria o saldo.
+    expect(screen.queryByText('Previsto')).toBeNull();
   });
 
   it('com reservas, fala em livre e mostra o que foi guardado e pago por elas', () => {

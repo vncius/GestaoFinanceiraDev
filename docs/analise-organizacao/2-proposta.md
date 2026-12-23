@@ -23,7 +23,7 @@ Escrita em 2026-12-22, a partir do [levantamento do código](1-codigo.md) e do r
 | 4. Aporte mensal como obrigação | Implementada em 2026-12-22 |
 | 5. Ver por categoria ou conta, e data do pagamento | Implementada em 2026-12-22 |
 | 6. Encerrar conta sem perder histórico | Implementada em 2026-12-22 |
-| 7. Ajuste da reserva com histórico | Implementada em 2026-12-23 (também atende o Marketplace) |
+| 7. Ajuste da reserva com histórico | Implementada em 2026-12-23 |
 
 ## 1. O modelo
 
@@ -75,12 +75,12 @@ Sua ideia, "ser como uma conta, mas contar como saldo", serve quase ao pé da le
 | Conta Principal | **Conta.** É a da casa. |
 | Conta PJ | **Conta até encerrar**, depois só histórico (seção 3). |
 | Caminhão (MEI) | **Conta.** O negócio recebe e paga por ela. Se por enquanto usar o mesmo banco da Principal, o extrato do banco será a soma das duas. |
-| Conta Marketplace | **Reserva** (decidido em 2026-12-22), com o saldo atualizado uma vez por mês. |
+| Conta Marketplace | **Conta** (decidido em 2026-12-23; antes seria reserva). |
 | Reserva do caminhão | **Reserva.** |
 | Reserva da família | **Reserva.** |
 | Aposentadoria | **Reserva.** |
 
-**Marketplace (decidido em 2026-12-22):** é um dinheiro separado para trabalhar lá. As vendas e os custos não são lançados aqui; uma vez por mês o saldo é atualizado, só para acompanhar a evolução. Isso usa o ajuste com histórico da etapa 7, que não conta como entrada nem gasto.
+**Marketplace (revisto em 2026-12-23): continua como conta comum.** O que segue é a decisão anterior, de 2026-12-22, que não vale mais: é um dinheiro separado para trabalhar lá. As vendas e os custos não são lançados aqui; uma vez por mês o saldo é atualizado, só para acompanhar a evolução. Isso usa o ajuste com histórico da etapa 7, que não conta como entrada nem gasto.
 
 | Transferência prevista hoje | Como fica |
 |---|---|
@@ -231,7 +231,7 @@ Cada etapa funciona sozinha, salvo quando diz "depende". Todas incluem textos no
 
 ## 7. O que só você pode decidir
 
-1. ~~Marketplace/marketing é conta ou reserva?~~ **Decidido em 2026-12-22: reserva**, com atualização mensal do saldo.
+1. ~~Marketplace/marketing é conta ou reserva?~~ **Decidido em 2026-12-23: conta** (a decisão de 2026-12-22, reserva, foi desfeita).
 2. **Onde está guardado o dinheiro de cada reserva?** Recomendo registrar **o lugar onde ele estiver de verdade**, sem mover nada só por causa do app. A única restrição é não terminar na PJ.
 3. **Quando encerrar a PJ no app?** Recomendo **depois do último imposto pago e do saldo zerado**, previsto para o fim de fevereiro, já com a etapa 6.
 4. ~~A lista pode mostrar o mais recente primeiro, com o pendente no topo?~~ **Decidido em 2026-12-22: sim.** Substitui a ordem da D8 do plano de UX.
