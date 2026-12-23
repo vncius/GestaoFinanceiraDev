@@ -6,10 +6,11 @@ Todos os endpoints (exceto `/health`) retornam JSON. Erros de validação (Zod) 
 
 Valores monetários são sempre inteiros em centavos, tanto no corpo das requisições quanto nas respostas.
 
-**Autenticação e multi-tenant**: toda rota (exceto `/health` e `/auth/*`) exige um cookie de sessão válido, obtido via `POST /auth/google` (ID-token do provedor). O `tenantId` é resolvido a partir do JWT da sessão pelo `authMiddleware` — nunca de um header do cliente. Cada usuário recebe um tenant novo e vazio; a base mínima (conta principal, tipos de conta e categorias) só é criada automaticamente se o usuário optar por "Configuração Manual" no onboarding (`POST /onboarding/skip` → `backend/src/modules/tenant-bootstrap/`) — quem segue pelo assistente de IA tem essas entidades propostas/criadas pelo próprio onboarding.
+**Autenticação e multi-tenant**: toda rota (exceto `/health` e `/auth/*`) exige um cookie de sessão válido, obtido via `POST /auth/google` (ID-token do provedor), ou um [token pessoal](#token-pessoal), que só alcança algumas rotas. O `tenantId` é resolvido a partir do JWT da sessão (ou do token) pelo `authMiddleware` — nunca de um header do cliente. Cada usuário recebe um tenant novo e vazio; a base mínima (conta principal, tipos de conta e categorias) só é criada automaticamente se o usuário optar por "Configuração Manual" no onboarding (`POST /onboarding/skip` → `backend/src/modules/tenant-bootstrap/`) — quem segue pelo assistente de IA tem essas entidades propostas/criadas pelo próprio onboarding.
 
 **Onboarding e IA**: endpoints de `/onboarding/*` (chat conversacional, draft e confirmação da configuração inicial) estão documentados em [`docs/architecture/onboarding-ai.md`](architecture/onboarding-ai.md), não nesta referência.
 
+- [Token pessoal](#token-pessoal)
 - [Accounts](#accounts)
 - [Categories](#categories)
 - [Settings](#settings)
@@ -21,6 +22,35 @@ Valores monetários são sempre inteiros em centavos, tanto no corpo das requisi
 - [Backup](#backup)
 
 ---
+
+## Token pessoal
+
+Acesso fora do navegador, para o servidor MCP (ver [`plano-mcp.md`](plano-mcp.md), 4.1). Enviar `Authorization: Bearer gfp_...`; com esse cabeçalho o cookie é ignorado, mesmo que o token seja recusado. Requisições que não são `GET` continuam exigindo `X-Requested-With: XMLHttpRequest`.
+
+As rotas abaixo aceitam **só o cookie**: um token não cria, lista nem revoga tokens.
+
+| Método | Rota | Body |
+|--------|------|------|
+| GET    | `/api-tokens` | — `[{ id, name, scopes, status, expiresAt, lastUsedAt, createdAt }]`, do mais novo para o mais antigo, com vencidos e revogados. `status`: `active`, `expired` ou `revoked` (inclui os derrubados por "sair de todos os dispositivos") |
+| POST   | `/api-tokens` | `{ name, expiresInDays?, scopes? }` — `name` até 60 caracteres; `expiresInDays` 30, 90 (padrão) ou 180; `scopes` com `read` (padrão) e/ou `propose`. Retorna `201 { token, apiToken }`; **`token` só aparece nesta resposta** |
+| DELETE | `/api-tokens/:id` | — revoga na hora; `204` também se já estava revogado; `404 apiToken.notFound` |
+
+O que cada escopo alcança (lista fechada em `backend/src/modules/api-tokens/api-token-routes.ts`; rota nova só entra se for escrita lá):
+
+| Escopo | Rotas |
+|---|---|
+| `read` | Os `GET` de `/accounts`, `/account-types`, `/categories`, `/cash-flow`, `/credit-cards` e `/dashboard`; `GET /reports/statement` (sem o XLSX); `GET /insights/categories`, `/insights/recurring` e `/insights/projection` (previstas, C4) |
+| `propose` | `POST /proposals`, `GET /proposals`, `GET /proposals/:id` (previstas, C5) |
+
+| Resposta | Quando |
+|---|---|
+| `401 auth.invalidApiToken` | Token inexistente, vencido, revogado, de conta excluída ou anterior a "sair de todos os dispositivos". O motivo não é detalhado |
+| `403 auth.consentRequired` | Aceite das políticas pendente |
+| `403 auth.apiTokenRouteForbidden` | Rota fora da lista, inclusive `/auth/*` e rotas inexistentes |
+| `403 auth.apiTokenMissingScope` | Falta o escopo em `params.scope` |
+| `429 common.rateLimited` | Mais de 60 requisições por minuto no token, ou mais de 20 tokens recusados por minuto no IP. Traz `Retry-After` |
+
+Auditoria: `api_token_created` e `api_token_revoked`; nos demais eventos, `details.tokenId` indica que a origem foi um token. Excluir a conta apaga os tokens; "zerar dados" não.
 
 ## Accounts
 

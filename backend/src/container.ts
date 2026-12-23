@@ -3,6 +3,7 @@
 // reimportar) os mesmos repositórios de arquivo em cada módulo.
 
 import { UsersMongoRepository } from './modules/auth/users.mongo-repository';
+import { ApiTokensMongoRepository } from './modules/api-tokens/api-tokens.mongo-repository';
 import { AuditLogMongoRepository } from './modules/audit-log/audit-log.mongo-repository';
 import { AccountsMongoRepository } from './modules/accounts/accounts.mongo-repository';
 import { AccountTypesMongoRepository } from './modules/account-types/account-types.mongo-repository';
@@ -24,6 +25,7 @@ import { loadAiConfig } from './modules/ai/ai.config';
 import { createAiProvider } from './modules/ai/create-ai-provider';
 
 import { AuthService } from './modules/auth/auth.service';
+import { ApiTokensService } from './modules/api-tokens/api-tokens.service';
 import { AuditLogService } from './modules/audit-log/audit-log.service';
 import { AccountsService } from './modules/accounts/accounts.service';
 import { AccountClosingService } from './modules/accounts/account-closing.service';
@@ -47,6 +49,7 @@ import { OnboardingApplyService } from './modules/onboarding/onboarding-apply.se
 import { TenantBootstrapService } from './modules/tenant-bootstrap/tenant-bootstrap.service';
 
 import { AuthController } from './modules/auth/auth.controller';
+import { ApiTokensController } from './modules/api-tokens/api-tokens.controller';
 import { AccountDeletionService } from './modules/auth/account-deletion.service';
 import { AccountsController } from './modules/accounts/accounts.controller';
 import { AccountTypesController } from './modules/account-types/account-types.controller';
@@ -64,6 +67,7 @@ import { OnboardingController } from './modules/onboarding/onboarding.controller
 // ─── Repositórios (uma instância por coleção do MongoDB) ────────────────────────
 
 const usersRepo = new UsersMongoRepository();
+const apiTokensRepo = new ApiTokensMongoRepository();
 const auditLogRepo = new AuditLogMongoRepository();
 const accountsRepo = new AccountsMongoRepository();
 const accountTypesRepo = new AccountTypesMongoRepository();
@@ -102,6 +106,7 @@ const tenantBootstrapService = new TenantBootstrapService(
   categoriesService,
 );
 export const authService = new AuthService(usersRepo);
+export const apiTokensService = new ApiTokensService(apiTokensRepo, authService);
 const creditCardsService = new CreditCardsService(
   creditCardsRepo,
   creditCardEntriesRepo,
@@ -198,8 +203,9 @@ export const controllers = {
   auth: new AuthController(
     authService,
     auditLogService,
-    new AccountDeletionService(backupService, usersRepo, auditLogRepo, authService),
+    new AccountDeletionService(backupService, usersRepo, auditLogRepo, authService, apiTokensRepo),
   ),
+  apiTokens: new ApiTokensController(apiTokensService, auditLogService),
   accounts: new AccountsController(accountsService, accountClosingService, balanceUpdatesService),
   accountTypes: new AccountTypesController(accountTypesService),
   categories: new CategoriesController(categoriesService),

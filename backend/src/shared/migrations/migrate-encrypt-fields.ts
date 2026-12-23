@@ -20,6 +20,7 @@ export const ENCRYPTED_FIELDS: Record<string, readonly string[]> = {
   onboarding_states: ['conversationSummary'],
   users: ['email', 'name'],
   audit_log: ['email', 'ip'],
+  api_tokens: ['name'],
 };
 
 const BATCH = 500;

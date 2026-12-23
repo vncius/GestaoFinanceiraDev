@@ -35,6 +35,22 @@ export const importLimiter = createRateLimiter({
   code: 'common.rateLimited',
 });
 
+/** Uso normal de um token pessoal, por token (só conta depois de autenticado). */
+export const apiTokenLimiter = createRateLimiter({
+  windowMs: MINUTE,
+  max: 60,
+  code: 'common.rateLimited',
+  keyFn: (req) => `token:${req.apiToken?.id}`,
+});
+
+/** Token pessoal recusado, por IP. Só conta falha: não atrapalha um token válido no mesmo IP. */
+export const invalidApiTokenLimiter = createRateLimiter({
+  windowMs: MINUTE,
+  max: 20,
+  code: 'common.rateLimited',
+  keyFn: byIp,
+});
+
 /** Zerar todos os dados, por tenant. */
 export const destructiveLimiter = createRateLimiter({
   windowMs: 60 * MINUTE,

@@ -12,7 +12,9 @@ import { auditLogService } from './container';
 import { errorHandler } from './shared/middlewares/error-handler';
 import { requestLogger } from './shared/middlewares/request-logger';
 import { authMiddleware } from './shared/middlewares/auth.middleware';
+import { rejectApiToken, restrictApiToken } from './shared/middlewares/api-token.middleware';
 import authRouter from './modules/auth/auth.routes';
+import apiTokensRouter from './modules/api-tokens/api-tokens.routes';
 import accountsRouter from './modules/accounts/accounts.routes';
 import accountTypesRouter from './modules/account-types/account-types.routes';
 import categoriesRouter from './modules/categories/categories.routes';
@@ -77,9 +79,13 @@ app.get('/health', (_req, res) => {
 });
 
 // Rotas de login ficam antes do authMiddleware — são o único jeito de
-// conseguir uma sessão. Tudo montado depois dele exige cookie válido.
-app.use('/auth', authRouter);
+// conseguir uma sessão. Tudo montado depois dele exige cookie válido ou token
+// pessoal, e o token só alcança a lista fechada de api-token-routes.ts.
+app.use('/auth', rejectApiToken, authRouter);
 app.use(authMiddleware);
+app.use(restrictApiToken);
+// Antes da auditoria de exclusões: revogar tem evento próprio e não apaga registro.
+app.use('/api-tokens', apiTokensRouter);
 app.use(createAuditDeletes(auditLogService));
 
 app.use('/accounts', accountsRouter);

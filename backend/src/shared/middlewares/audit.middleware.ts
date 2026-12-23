@@ -28,7 +28,12 @@ function recordOnSuccess(
       userId: req.userId,
       ip: req.clientIp,
       userAgent: req.get('user-agent'),
-      details: { method: req.method, path: pathOf(req), ...extraDetails?.(req) },
+      details: {
+        method: req.method,
+        path: pathOf(req),
+        ...extraDetails?.(req),
+        ...(req.apiToken && { tokenId: req.apiToken.id }),
+      },
     });
   });
 }

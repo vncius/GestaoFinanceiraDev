@@ -15,7 +15,11 @@ export type AuditLogAction =
   // Relatório do extrato (plano do relatório): details traz formato, mês e escopo.
   | 'statement_exported'
   | 'statement_imported'
-  | 'invoice_imported';
+  | 'invoice_imported'
+  // Token pessoal (plano do MCP). Nos demais eventos, details.tokenId indica
+  // que a origem foi um token.
+  | 'api_token_created'
+  | 'api_token_revoked';
 
 export interface AuditLogEntry {
   tenantId: string | null;

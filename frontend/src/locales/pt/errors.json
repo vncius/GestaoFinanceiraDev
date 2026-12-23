@@ -31,7 +31,8 @@
     "initialBalance": { "min": "Saldo inicial deve ser maior ou igual a zero" },
     "message": { "required": "Digite uma mensagem", "max": "A mensagem é muito longa (máximo de 2000 caracteres)" },
     "idempotencyKey": { "invalid": "Chave de confirmação inválida" },
-    "defaultPaymentAccountId": { "required": "Informe a conta que paga a fatura do cartão" }
+    "defaultPaymentAccountId": { "required": "Informe a conta que paga a fatura do cartão" },
+    "apiToken": { "nameMax": "O nome pode ter no máximo 60 caracteres", "expiresInDays": "Escolha uma validade de 30, 90 ou 180 dias", "scopes": "Escolha ao menos uma permissão" }
   },
   "onboarding": {
     "invalidTransition": "Transição de status inválida para o onboarding.",
@@ -125,7 +126,13 @@
     "emailAlreadyRegistered": "Este e-mail já está cadastrado via {{provider}}",
     "csrfHeaderMissing": "Requisição bloqueada por segurança. Recarregue a página e tente de novo.",
     "consentRequired": "Para continuar, aceite a Política de Privacidade e os Termos de Uso.",
-    "consentOutdated": "As políticas foram atualizadas. Recarregue a página para ver a versão nova."
+    "consentOutdated": "As políticas foram atualizadas. Recarregue a página para ver a versão nova.",
+    "invalidApiToken": "Token inválido, vencido ou revogado. Crie outro em Configurações.",
+    "apiTokenRouteForbidden": "Este token não tem acesso a esta operação.",
+    "apiTokenMissingScope": "Este token não tem a permissão necessária."
+  },
+  "apiToken": {
+    "notFound": "Token não encontrado"
   },
   "category": {
     "notFound": "Categoria não encontrada",

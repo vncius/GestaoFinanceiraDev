@@ -133,6 +133,11 @@ export class AuthService {
     this.forgetUser(userId);
   }
 
+  /** Usuário existente, com o mesmo cache da checagem de sessão. */
+  findActiveUser(userId: string): Promise<User | null> {
+    return this.cachedUser(userId);
+  }
+
   forgetUser(userId: string): void {
     this.userCache.delete(userId);
   }

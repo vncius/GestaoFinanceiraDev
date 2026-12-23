@@ -30,7 +30,7 @@ Legenda: ⬜ pendente · 🟡 em andamento · ✅ concluída · ⏸ adiada
 | # | Entrega | Depende de | Status | Concluída em | Commit |
 |---|---|---|---|---|---|
 | C0 | Plano registrado (este arquivo, link no `CLAUDE.md`) | — | ✅ | 2026-12-23 | ver git log |
-| C1 | Token pessoal no backend | C0 | ⬜ | | |
+| C1 | Token pessoal no backend | C0 | ✅ | 2026-12-23 | ver git log |
 | C2 | Tela de tokens e política de privacidade | C1 | ⬜ | | |
 | C3 | Servidor MCP local, só leitura | C1 | ⬜ | | |
 | C4 | Análises (`/insights`) | C3 | ⬜ | | |
@@ -44,6 +44,16 @@ Legenda: ⬜ pendente · 🟡 em andamento · ✅ concluída · ⏸ adiada
 
 ### C0 — 2026-12-23
 - A primeira ideia para a escrita era "prévia e confirmação no chat". A ADR 0003 já tinha recusado isso: a confirmação viraria texto interpretado pelo próprio modelo. O plano segue a ADR: o Claude **propõe**, o usuário **confirma no app** (decisão 4).
+
+### C1 — 2026-12-23
+- Código em `backend/src/modules/api-tokens/` e `shared/middlewares/api-token.middleware.ts`; contrato em [`api.md`](api.md#token-pessoal). Testes em `backend/src/api-tokens.http.test.ts`, contra o app real com banco em memória; rodados também num MongoDB 8 descartável (`TEST_MONGODB_URI`, como em `organizacao.integration.test.ts`).
+- **A lista de rotas usa caminhos completos, sem curinga** (`api-token-routes.ts`): com prefixo, uma sub-rota futura entraria sozinha. Por isso `/insights/*` virou as três rotas da 4.4, e `/reports/statement/xlsx` ficou de fora. Rota nova na C4 ou C5: incluir ali e em `READABLE`, no teste que percorre as rotas do app.
+- `/auth/*` é montado antes do `authMiddleware`; com `Authorization: Bearer` responde 403 (`rejectApiToken`).
+- Para a C2: `GET /api-tokens` devolve `status` pronto (`active`, `expired`, `revoked`), inclusive vencidos e revogados. `POST` devolve `{ token, apiToken }`. Os textos de erro já estão nos três idiomas (`errors.json`).
+- Para a C3: token recusado responde sempre `401 auth.invalidApiToken`, sem dizer o motivo; `403 auth.consentRequired` pede o aceite no app. O proxy `/api` do Cloudflare repassa o cabeçalho `Authorization`, então `GF_API_URL` pode ser o domínio do frontend com `/api` (visto no código, não testado em produção).
+- Para a C5: `req.apiToken` só existe quando a origem é um token, e `req.apiToken.id` é o `tokenId` da proposta. O escopo `propose` já pode ser criado, mas `/proposals` ainda responde 404.
+- Além do plano: nome do token criptografado (texto livre), limite de 60 caracteres no nome e 20 tokens recusados por minuto por IP. "Zerar dados" não apaga tokens (decidido: são acesso, não dado financeiro).
+- **Pendente antes do push e da C2:** revisão de segurança da C1 em sessão nova (Opus · high), incluindo o limite de 10 tokens ativos por usuário, que ainda não existe.
 
 ## 1. Pedido
 

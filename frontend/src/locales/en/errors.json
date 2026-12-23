@@ -31,7 +31,8 @@
     "initialBalance": { "min": "Initial balance must be greater than or equal to zero" },
     "message": { "required": "Type a message", "max": "Message is too long (2000 characters max)" },
     "idempotencyKey": { "invalid": "Invalid confirmation key" },
-    "defaultPaymentAccountId": { "required": "Choose the account that pays the card bill" }
+    "defaultPaymentAccountId": { "required": "Choose the account that pays the card bill" },
+    "apiToken": { "nameMax": "The name can have at most 60 characters", "expiresInDays": "Choose a validity of 30, 90 or 180 days", "scopes": "Choose at least one permission" }
   },
   "onboarding": {
     "invalidTransition": "Invalid onboarding status transition.",
@@ -125,7 +126,13 @@
     "emailAlreadyRegistered": "This email is already registered via {{provider}}",
     "csrfHeaderMissing": "Request blocked for security reasons. Reload the page and try again.",
     "consentRequired": "To continue, accept the Privacy Policy and the Terms of Use.",
-    "consentOutdated": "The policies have been updated. Reload the page to see the new version."
+    "consentOutdated": "The policies have been updated. Reload the page to see the new version.",
+    "invalidApiToken": "Invalid, expired or revoked token. Create another one in Settings.",
+    "apiTokenRouteForbidden": "This token cannot access this operation.",
+    "apiTokenMissingScope": "This token does not have the required permission."
+  },
+  "apiToken": {
+    "notFound": "Token not found"
   },
   "category": {
     "notFound": "Category not found",
