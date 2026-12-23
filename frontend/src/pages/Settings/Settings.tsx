@@ -1434,6 +1434,10 @@ function CardsTab({ accounts }: { accounts: Account[] }) {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
+// Em tela estreita a barra de abas rola: traz a aba ativa para a área visível
+// (ex.: link direto para ?tab=claude).
+const revealTab = (el: HTMLButtonElement | null) => el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+
 export default function Settings() {
   const { t } = useTranslation('settings');
   const [params, setParams] = useSearchParams();
@@ -1456,6 +1460,7 @@ export default function Settings() {
         {TAB_ORDER.map((tb) => (
           <button
             key={tb}
+            ref={tab === tb ? revealTab : undefined}
             onClick={() => setTab(tb)}
             className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px whitespace-nowrap ${
               tab === tb
