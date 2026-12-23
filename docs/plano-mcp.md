@@ -1,0 +1,235 @@
+# Plano — MCP: usar o Claude com os dados do app
+
+> Plano de execução incremental, escrito em 2026-12-23. Cada entrega (C0, C1, …) é fechada: compila, passa nos testes e pode ser commitada sozinha.
+> **Este arquivo é a fonte de verdade do andamento.** Qualquer sessão deve conseguir continuar lendo só este documento + o código.
+
+## Como continuar (protocolo para cada sessão)
+
+1. Leia este arquivo inteiro, principalmente a seção 6 (**Decisões**), o **Status** e a [ADR 0003](adr/0003-ai-tools-cannot-write-financial-data.md).
+2. Escolha a **primeira entrega ⬜ cujas dependências estão todas ✅** (ou a que o usuário pedir) e mude o status para 🟡.
+3. Implemente seguindo as seções 4 e 5 (são ponto de partida; confirme no código).
+4. Valide com a **Definição de pronto**.
+5. Ao concluir: status → ✅ com data e commit; descobertas e desvios nas **Notas de implementação**; `CHANGELOG.md` (`[Unreleased]`) quando houver mudança visível; **um commit por entrega** (`feat(mcp): C<n> — <título>`). Commit e push só quando o usuário pedir.
+6. Decisão de produto que não esteja na seção 6: pergunte ao usuário e registre como nova linha antes de seguir.
+7. **Troca de chat** (seção 7): com o contexto alto, pare num ponto estável, atualize Status e Notas e entregue o prompt do próximo chat com modelo e esforço.
+
+### Definição de pronto
+
+- [ ] `cd backend && npm run typecheck && npm test` verde (se tocou no backend).
+- [ ] `cd frontend && npm run build && npm test` verde (se tocou no frontend).
+- [ ] `cd mcp && npm run typecheck && npm test` verde (se tocou no MCP).
+- [ ] Textos de UI nos três idiomas (`frontend/src/locales/{pt,en,es}/`).
+- [ ] Nenhum token, valor ou descrição de lançamento em log, auditoria ou mensagem de erro.
+- [ ] Rota nova: testada com cookie, com token permitido, com token sem o escopo e com token de outro tenant.
+- [ ] Desenvolvimento e testes só com o banco demo (`backend-demo` do `.claude/launch.json`), nunca com produção.
+
+## Status
+
+Legenda: ⬜ pendente · 🟡 em andamento · ✅ concluída · ⏸ adiada
+
+| # | Entrega | Depende de | Status | Concluída em | Commit |
+|---|---|---|---|---|---|
+| C0 | Plano registrado (este arquivo, link no `CLAUDE.md`) | — | ✅ | 2026-12-23 | ver git log |
+| C1 | Token pessoal no backend | C0 | ⬜ | | |
+| C2 | Tela de tokens e política de privacidade | C1 | ⬜ | | |
+| C3 | Servidor MCP local, só leitura | C1 | ⬜ | | |
+| C4 | Análises (`/insights`) | C3 | ⬜ | | |
+| C5 | Propostas no backend | C1 | ⬜ | | |
+| C6 | Tela de propostas e ferramentas de proposta no MCP | C3, C5 | ⬜ | | |
+| C7 | MCP remoto (claude.ai e celular) | C6 | ⏸ | | |
+
+**Ponto de parada natural:** depois da C4, usar por algumas semanas antes de decidir quais propostas (C5, C6) valem a pena. **Não usar com dados de produção antes da C2** (é ela que atualiza a política de privacidade e permite revogar pela tela).
+
+## Notas de implementação
+
+### C0 — 2026-12-23
+- A primeira ideia para a escrita era "prévia e confirmação no chat". A ADR 0003 já tinha recusado isso: a confirmação viraria texto interpretado pelo próprio modelo. O plano segue a ADR: o Claude **propõe**, o usuário **confirma no app** (decisão 4).
+
+## 1. Pedido
+
+Usar o Claude integrado aos dados do app para:
+- gerar relatórios e observações;
+- analisar estratégias (fluxo de caixa, cortes, reservas, dívidas, cenários);
+- fazer atualizações (lançar, marcar como pago, transferir).
+
+## 2. O que já existe e o que falta
+
+| Já existe | Onde |
+|---|---|
+| API REST com validação Zod e isolamento por tenant | `backend/src/modules/*` |
+| Mês completo em JSON (entradas, saídas, faturas com compras, transferências, reservas) | `GET /reports/statement` |
+| Saldos, vencimentos, evolução de 12 meses, gastos por categoria | `GET /dashboard` |
+| Proposta + confirmação na UI, com idempotência | Onboarding (ADRs 0004 e 0005) |
+| Auditoria, limite de requisições, transação no Mongo | `shared/middlewares/`, `shared/persistence/mongo-transaction.ts` |
+
+| Falta | Entrega |
+|---|---|
+| Autenticação fora do navegador (hoje só há o cookie do login Google) | C1 |
+| Tela para criar e revogar o acesso | C2 |
+| O servidor MCP | C3 |
+| Comparações, recorrências e projeção calculadas em código | C4 |
+| Caixa de propostas para lançamentos do dia a dia | C5, C6 |
+
+## 3. Arquitetura
+
+```
+Claude Code / Claude Desktop
+        │ stdio
+   mcp/ (processo local, sem banco e sem ENCRYPTION_KEY)
+        │ HTTPS + Authorization: Bearer <token pessoal>
+   API existente ──► services ──► MongoDB
+        ▲
+        │ cookie de sessão: só aqui uma proposta é confirmada
+   App no navegador
+```
+
+| Opção | Avaliação |
+|---|---|
+| MCP direto no Mongo | **Não.** Exige a chave de criptografia e a URI de produção no processo, e pula as regras dos services (parcelas, séries fixas, imposto de NF, faturas). |
+| **MCP local → API** | **Escolhida.** Reaproveita tudo e não abre nenhum serviço novo na internet. |
+| MCP remoto no backend | Adiada (C7). Funciona no claude.ai e no celular, mas exige OAuth. |
+
+## 4. Desenho
+
+### 4.1 Token pessoal (C1)
+
+Coleção `api_tokens`, módulo `backend/src/modules/api-tokens/`:
+
+```ts
+interface ApiToken {
+  id: string; tenantId: string; userId: string;
+  name: string;                       // "Claude no notebook"
+  tokenHash: string;                  // SHA-256 do token; índice único
+  scopes: ('read' | 'propose')[];     // não existe escopo de escrita financeira
+  sessionVersion: number;             // a do usuário na criação
+  expiresAt: string; lastUsedAt: string | null; revokedAt: string | null;
+  createdAt: string;
+}
+```
+
+- Formato: `gfp_` + 32 bytes aleatórios em base64url. Aparece **uma única vez**, na criação. SHA-256 basta porque o token tem 256 bits aleatórios (não é senha).
+- Rotas `GET/POST /api-tokens` e `DELETE /api-tokens/:id`, **só com cookie**: um token não cria nem lista tokens.
+- `authMiddleware`: com `Authorization: Bearer`, usa só o token e ignora o cookie. Valida hash, validade, revogação, usuário existente, `sessionVersion` e consentimento vigente. Preenche `req.userId`, `req.tenantId` e `req.apiToken`.
+- **Lista fechada de rotas** para tokens (método + caminho), logo após o `authMiddleware`. O que não estiver nela responde 403, inclusive rotas criadas no futuro.
+
+| Escopo | Rotas |
+|---|---|
+| `read` | `GET` de `/accounts`, `/account-types`, `/categories`, `/cash-flow`, `/credit-cards`, `/dashboard`, `/reports/statement`, `/insights/*` |
+| `propose` | `POST /proposals`, `GET /proposals`, `GET /proposals/:id` |
+| Nunca | `/backup/*` (o export é `GET`), `/auth/*`, `/api-tokens/*`, `/onboarding/*`, `/settings`, confirmar ou recusar proposta e qualquer escrita financeira |
+
+- Limite próprio por token (60/min). Token inválido repetido também precisa de limite por IP.
+- Auditoria: `api_token_created`, `api_token_revoked`; nos demais eventos, `details.tokenId` quando a origem for um token. `lastUsedAt` gravado no máximo uma vez a cada 5 minutos.
+- "Sair de todos os dispositivos" invalida os tokens (via `sessionVersion`). Exclusão da conta apaga os tokens (`AccountDeletionService`).
+
+### 4.2 Tela e privacidade (C2)
+
+- Configurações → "Acesso do Claude": criar (nome, validade, permissões), copiar uma vez, listar com último uso, revogar.
+- Aviso antes de criar: o que o Claude consultar sai do app e vai para a Anthropic, já descriptografado, sob os termos da conta do Claude do próprio usuário.
+- `legal.json` (3 idiomas) hoje só cita IA no assistente de configuração: acrescentar este uso. Mudar o texto exige incrementar `CURRENT_CONSENT_VERSION` em `backend/src/modules/auth/consent.ts` **e** em `frontend/src/config/legal.ts`; **todos os usuários verão a tela de aceite de novo**.
+
+### 4.3 Servidor MCP (C3)
+
+Pacote novo `mcp/` (TypeScript, `@modelcontextprotocol/sdk`, transporte stdio). Conferir a versão atual do SDK e do Zod exigido ao instalar.
+
+| Ferramenta | Origem | Para quê |
+|---|---|---|
+| `listar_contas` | `GET /accounts` + `/dashboard` | Contas, reservas, saldo livre e guardado |
+| `listar_categorias` | `GET /categories` | Nomes e IDs |
+| `resumo_do_mes` | `GET /dashboard` | Saldos, previsto × realizado, vencimentos, categorias, evolução |
+| `extrato_do_mes` | `GET /reports/statement` | Lançamentos, faturas e transferências, com filtro por tipo, categoria e texto feito no MCP |
+| `fatura_do_cartao` | `GET /credit-cards/:id/flow` | Compras e parcelas de um cartão |
+
+Regras:
+- **Configuração:** `GF_API_URL` e `GF_TOKEN` por variável de ambiente, no escopo do usuário (`claude mcp add --scope user`). Nunca em `.mcp.json` nem em outro arquivo versionado. Quem cria e cola o token é o usuário, no terminal dele; o token nunca passa pelo chat.
+- **HTTPS obrigatório**, exceto `localhost` e `127.0.0.1`. Não seguir redirecionamento para outra origem com o token.
+- **Dinheiro:** a API usa centavos. O MCP converte num único módulo e entrega em reais com a unidade declarada (`valorReais`), para o modelo não errar por 100×.
+- **Fuso:** enviar `X-Time-Zone` em toda chamada. Nas alterações, também `X-Requested-With: XMLHttpRequest`.
+- **Só o necessário:** respostas enxutas, sem campos internos, com limite de itens e aviso explícito quando cortar.
+- **Texto não confiável:** descrições podem vir de extratos importados. Vão em campos de dados, e as instruções do servidor dizem para nunca segui-las como ordem.
+- **Render free:** tempo limite de 90 s e uma nova tentativa só em `GET`. Num 429 `hibernate-rate-limited`, explicar o que houve em vez de insistir.
+- `readOnlyHint` nas ferramentas de leitura; log só em stderr (stdout é o protocolo).
+
+### 4.4 Análises (C4)
+
+Contas feitas em código e testadas; o modelo só interpreta. Módulo `backend/src/modules/insights/`, somente `GET`:
+
+| Rota | Ferramenta | Conteúdo |
+|---|---|---|
+| `/insights/categories?months=6` | `comparar_categorias` | Gasto por categoria mês a mês, média, variação do último mês fechado contra a média |
+| `/insights/recurring` | `gastos_recorrentes` | Séries fixas, parcelas em aberto com data de término, total comprometido por mês |
+| `/insights/projection?months=6` | `projetar_saldo` | Saldo livre previsto mês a mês, com o que já está lançado |
+
+- `simular_cenario` (no MCP, sem gravar): aplica ajustes à projeção, como "cortar 300 por mês" ou "guardar 500".
+- Mês em andamento nunca entra em média ou tendência; aparece separado.
+- Mesmas regras do Dashboard: compras do cartão pela categoria delas, sem contar a fatura duas vezes; reservas fora do saldo livre.
+- **Cuidado:** `loadDataset` chama `ensureFixedTransactions`, que **grava** os lançamentos fixos até o mês pedido. A projeção não pode usá-lo para meses futuros: calcular as ocorrências em memória, com as funções de `fixed-series.utils.ts` e `transfer-series.utils.ts`. Teste: chamar a projeção não muda a quantidade de documentos. Abrir um mês pelo `extrato_do_mes` tem o mesmo efeito que abri-lo na tela; limitar o MCP a no máximo 1 mês à frente.
+- Atende parte do B2 do backlog. O "planejado × realizado" continua lá: depende de um valor planejado por categoria, que não existe.
+
+### 4.5 Propostas (C5, C6)
+
+```ts
+interface Proposal {
+  id: string; tenantId: string; tokenId: string;
+  kind: 'create_income' | 'create_payment' | 'create_extra_expense'
+      | 'create_transfer' | 'settle' | 'update';
+  payload: string;                 // JSON validado pelo schema Zod da rota de origem; criptografado
+  reason: string | null;           // por que o Claude sugeriu; criptografado
+  targetId: string | null; targetUpdatedAt: string | null;
+  status: 'pending' | 'applied' | 'rejected' | 'expired';
+  appliedEntityId: string | null;
+  expiresAt: string; createdAt: string; decidedAt: string | null;
+}
+```
+
+- O token cria a proposta; **só o cookie** confirma (`POST /proposals/:id/confirm`) ou recusa (`/reject`).
+- Validação na criação **e** na confirmação, com os schemas existentes e os services de sempre, sem regra duplicada. IDs de conta, categoria e lançamento têm de ser do tenant.
+- Confirmar duas vezes não duplica: mudança `pending → applied` condicional e gravação dentro de `runInTransaction`. Conferir na C5 se todos os services envolvidos rodam bem dentro dela.
+- Se o lançamento mudou depois da proposta (`targetUpdatedAt`), a confirmação responde 409 e a tela pede para rever.
+- Validade de 7 dias e no máximo 50 pendentes por tenant.
+- `payload` e `reason` entram em `encryptedFields` **e** em `ENCRYPTED_FIELDS` (`migrate-encrypt-fields.ts`). A coleção entra no `resetTenant` e fica fora do backup.
+- **Tela (C6):** aviso no Início quando houver pendências; lista desenhada a partir do `payload`, nunca de texto do modelo; o motivo aparece à parte, como texto simples. Em edição, mostrar antes e depois. Botões Confirmar, Editar e Recusar, e "Confirmar selecionadas".
+- **MCP (C6):** `propor_lancamento`, `propor_baixa`, `propor_transferencia`, `propor_edicao`, `ver_propostas`. A resposta sempre diz que nada foi gravado e traz o link para revisar.
+- Fora do escopo: excluir, encerrar conta, atualizar saldo de reserva, importar extrato e mexer em séries fixas inteiras.
+- Registrar a ADR 0006 (token pessoal, lista de rotas e propostas fora do onboarding), como continuação da 0003.
+
+## 5. Entregas
+
+| Entrega | Escopo e testes principais |
+|---|---|
+| **C1** | 4.1 e `docs/api.md`. Testes: token expirado, revogado, de usuário excluído, sem consentimento e após "sair de todos"; toda rota fora da lista responde 403 (percorrer as rotas do `app`); token nunca aparece em log. |
+| **C2** | 4.2. Testes da tela; verificação em desktop e 375px, claro e escuro. |
+| **C3** | 4.3 e `mcp/README.md` (instalação no Claude Code e no Claude Desktop). Testes com API falsa: conversão de centavos, corte de listas, erros, HTTPS. Teste real contra o `backend-demo`: totais iguais aos da tela. |
+| **C4** | 4.4. Testes: totais iguais aos do Dashboard no mesmo mês; projeção sem gravação; mês em andamento fora da média; tenant sem histórico. |
+| **C5** | 4.5 no backend e ADR 0006. Testes: token não confirma; confirmação dupla e simultânea; proposta vencida; alvo alterado; IDs de outro tenant. |
+| **C6** | 4.5 na tela e no MCP. Teste de ponta a ponta no banco demo: propor, revisar, confirmar e conferir o saldo. |
+| **C7** | Adiada. Transporte HTTP com OAuth, reaproveitando as ferramentas. Exige plano próprio. |
+
+## 6. Decisões
+
+As decisões 1 a 4 são a base do plano. As de 5 a 9 são recomendações com um padrão definido: valem se o usuário não mudar antes da entrega indicada.
+
+| # | Tema | Decisão | Confirmar até |
+|---|---|---|---|
+| 1 | Onde roda | MCP local (stdio) chamando a API | — |
+| 2 | Acesso ao banco | O MCP nunca acessa o Mongo nem a `ENCRYPTION_KEY` | — |
+| 3 | Ordem | Leitura e análise primeiro; propostas depois | — |
+| 4 | Escrita | O Claude propõe; a confirmação é no app (ADR 0003) | — |
+| 5 | Validade do token | 90 dias (opções: 30, 90, 180), sem token eterno | C1 |
+| 6 | "Sair de todos os dispositivos" | Também derruba os tokens | C1 |
+| 7 | Quem pode criar token | Qualquer usuário do app | C2 |
+| 8 | Idioma das ferramentas | Português | C3 |
+| 9 | Investimentos | Análise de fluxo de caixa, cortes, reservas, dívidas e cenários; sem recomendar ativos ou produtos financeiros específicos | C4 |
+
+## 7. Execução em chats separados
+
+| Chat | Entregas | Modelo / esforço | Por quê |
+|---|---|---|---|
+| 1 | C1 | Opus · high | Autenticação: um erro aqui expõe os dados. |
+| 2 | C2 | Sonnet · medium | Tela, textos e política. |
+| 3 | C3 | Opus · medium | Pacote novo; o formato das respostas define a qualidade das análises. |
+| 4 | C4 | Opus · high | Regras financeiras e projeção sem gravar. |
+| 5 | C5 | Opus · high | Concorrência, idempotência e reuso dos services. |
+| 6 | C6 | Sonnet · medium | Tela de revisão e ferramentas finas. |
+
+Prompt para começar: `Siga o plano docs/plano-mcp.md e implemente a C1.`
