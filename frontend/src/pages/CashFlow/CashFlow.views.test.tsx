@@ -87,13 +87,16 @@ describe('Movimentações — Ver por', () => {
 
     fireEvent.click(view('Categoria')!);
     await row('Mercado');
-    expect(screen.getByRole('heading', { name: 'Moradia (1)' }).parentElement!.textContent).toContain('1.500,00');
+    // Um grupo em cada bloco: Falta fazer (Internet) e Já aconteceu (Aluguel).
+    const [pending, done] = screen.getAllByRole('heading', { name: 'Moradia (1)' });
+    expect(pending.parentElement!.textContent).toContain('100,00');
+    expect(done.parentElement!.textContent).toContain('1.500,00');
     expect(screen.getByRole('heading', { name: 'Comida (1)' }).parentElement!.textContent).toContain('280,00');
     expect(screen.getByRole('heading', { name: 'Diferença da fatura (1)' }).parentElement!.textContent).toContain('20,00');
-    // A data aparece na linha; o pendente não muda.
+    // A data aparece na linha, uma vez só.
     expect((await row('Aluguel')).textContent).toContain('08/03');
     expect((await row('Mercado')).textContent).toContain('compra 02/03');
-    expect(screen.getByText('Internet')).toBeTruthy();
+    expect((await row('Internet')).textContent!.match(/10\/03/g)).toHaveLength(1);
 
     page.unmount();
     renderPage();

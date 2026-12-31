@@ -27,7 +27,7 @@ import { MovementsList, NewMovementKind, RowBusy } from './components/MovementsL
 import {
   filterMovements,
   groupBySituation,
-  groupDone,
+  groupByView,
   isNoCategory,
   matchesCategoryFocus,
   MovementItem,
@@ -648,7 +648,8 @@ ${t('closedAccount.clearAllSkipped', { count: skippedByClosed })}` : '';
   const awaitingPurchases =
     byCategory && !cardItems && data.creditCards.some((inv) => inv.status === 'PAID');
   const doneStatus = !awaitingPurchases ? undefined : cardItemsQuery.isError ? 'error' : 'loading';
-  const doneGroups = viewBy === 'date' ? undefined : groupDone(movementGroups.done, viewBy, categoryNames);
+  const pendingGroups = viewBy === 'date' ? undefined : groupByView(movementGroups.pending, viewBy, categoryNames);
+  const doneGroups = viewBy === 'date' ? undefined : groupByView(movementGroups.done, viewBy, categoryNames);
   const focusNames = categoryFocus
     ? [...categoryFocus].map((id) =>
         isNoCategory(id) ? t('movements.focus.noCategory') : categoryNames.get(id) ?? t('movements.focus.noCategory'),
@@ -882,6 +883,7 @@ ${t('closedAccount.clearAllSkipped', { count: skippedByClosed })}` : '';
           onDelete={handleDelete}
           emptyMessage={isFiltering ? t('movements.noResults') : undefined}
           accountNames={consolidated ? accountNames : undefined}
+          pendingGroups={pendingGroups}
           doneGroups={doneGroups}
           doneStatus={doneStatus}
         />

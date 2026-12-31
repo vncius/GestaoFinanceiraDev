@@ -21,7 +21,7 @@ import { LoadingSpinner } from '../../../components/ui/LoadingSpinner';
 import { PaidToggle } from '../../../components/ui/PaidToggle';
 import { formatCurrency, formatSigned } from '../../../utils/money';
 import { formatDate, formatDateShort, formatDayHeading } from '../../../utils/date';
-import { dayKey, DoneGroup, groupedDay, isOverdue, movementDay, MovementGroups, MovementItem, splitByDay } from '../movements';
+import { dayKey, ViewGroup, groupedDay, isOverdue, movementDay, MovementGroups, MovementItem, splitByDay } from '../movements';
 import { formatRateBps } from '../../../utils/invoice-tax';
 
 export type NewMovementKind = 'income' | 'payment' | 'extra' | 'transfer';
@@ -270,7 +270,7 @@ function NewMenu({ onNew, canTransfer, canReceive, disabled }: { onNew: (kind: N
 // Cabeçalho de um grupo da visão por categoria ou conta: nome, quantidade e
 // subtotal. Transferências não têm sinal (não são ganho nem gasto); atualizações
 // de saldo têm, mas em tom neutro.
-function SubtotalHeader({ group, name }: { group: DoneGroup; name: string }) {
+function SubtotalHeader({ group, name }: { group: ViewGroup; name: string }) {
   const { t } = useTranslation('cashFlow');
   const unsigned = group.type === 'transfers';
   const neutral = unsigned || group.type === 'adjustments';
@@ -358,6 +358,7 @@ export function MovementsList({
   onDelete,
   emptyMessage,
   accountNames,
+  pendingGroups,
   doneGroups,
   doneStatus,
 }: {
@@ -381,17 +382,19 @@ export function MovementsList({
   emptyMessage?: string;
   // Só na visão "Todas as contas": mostra a conta de cada lançamento.
   accountNames?: Map<string, string>;
-  // "Ver por" categoria ou conta: os mesmos itens de groups.done, agrupados.
-  doneGroups?: DoneGroup[];
+  // "Ver por" categoria ou conta: os mesmos itens de groups, agrupados.
+  pendingGroups?: ViewGroup[];
+  doneGroups?: ViewGroup[];
   // As compras do cartão ainda não chegaram: sem elas os subtotais mentiriam.
   doneStatus?: 'loading' | 'error';
 }) {
   const { t, i18n } = useTranslation('cashFlow');
   const total = groups.pending.length + groups.done.length;
 
-  const groupName = (group: DoneGroup) => {
+  const groupName = (group: ViewGroup) => {
     if (group.type === 'transfers') return t('movements.viewGroups.transfers');
     if (group.type === 'adjustments') return t('movements.viewGroups.adjustments');
+    if (group.type === 'invoices') return t('movements.viewGroups.invoices');
     if (group.type === 'difference') return t('movements.viewGroups.difference');
     if (group.type === 'account') {
       return (group.id && accountNames?.get(group.id)) || t('movements.viewGroups.noAccount');
@@ -400,14 +403,15 @@ export function MovementsList({
   };
 
   // `group`: a linha está num grupo por categoria ou conta, que já diz o nome.
-  const row = (item: MovementItem, group?: DoneGroup) => (
+  const row = (item: MovementItem, group?: ViewGroup) => (
     <MovementRow
       key={item.key}
       item={item}
       overdue={isOverdue(item)}
       categoryName={item.categoryId && group?.type !== 'category' ? categoryNames.get(item.categoryId) ?? null : null}
       accountName={accountNames && item.accountId && group?.type !== 'account' ? accountNames.get(item.accountId) ?? null : null}
-      groupedYear={group ? year : undefined}
+      // Pendente já mostra o vencimento na própria linha.
+      groupedYear={group && item.settled ? year : undefined}
       busy={rowBusy(item)}
       locked={locked}
       onToggle={() => onToggle(item)}
@@ -415,6 +419,13 @@ export function MovementsList({
       onDelete={() => onDelete(item)}
     />
   );
+
+  const grouped = (list: ViewGroup[]) => list.map((group) => (
+    <div key={group.key}>
+      <SubtotalHeader group={group} name={groupName(group)} />
+      <ul className={LIST}>{group.items.map((item) => row(item, group))}</ul>
+    </div>
+  ));
 
   return (
     <section className={CARD}>
@@ -430,7 +441,7 @@ export function MovementsList({
       ) : (
         <div className="py-1">
           <Group title={t('movements.groups.pending')} items={groups.pending}>
-            <ul className={LIST}>{groups.pending.map((item) => row(item))}</ul>
+            {pendingGroups ? grouped(pendingGroups) : <ul className={LIST}>{groups.pending.map((item) => row(item))}</ul>}
           </Group>
           <Group
             title={t('movements.groups.done')}
@@ -444,12 +455,7 @@ export function MovementsList({
             ) : doneStatus === 'error' ? (
               <p role="alert" className="px-3 sm:px-5 py-4 text-sm text-red-600 dark:text-red-400">{t('movements.viewGroups.error')}</p>
             ) : doneGroups ? (
-              doneGroups.map((group) => (
-                <div key={group.key}>
-                  <SubtotalHeader group={group} name={groupName(group)} />
-                  <ul className={LIST}>{group.items.map((item) => row(item, group))}</ul>
-                </div>
-              ))
+              grouped(doneGroups)
             ) : (
               splitByDay(groups.done).map(({ day, items }) => (
                 <div key={day}>

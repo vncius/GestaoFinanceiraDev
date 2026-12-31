@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   filterMovements,
   groupBySituation,
-  groupDone,
+  groupByView,
   groupedDay,
   matchesCategoryFocus,
   MovementItem,
@@ -88,12 +88,12 @@ function done(by: 'category' | 'account', options: { search?: string; tags?: Mov
   return groupBySituation(filterMovements(items, { search: options.search ?? '', tags: new Set(options.tags), categoryNames }));
 }
 
-const sum = (groups: ReturnType<typeof groupDone>, key: 'income' | 'expenses') => groups.reduce((s, g) => s + g[key], 0);
-const label = (g: ReturnType<typeof groupDone>[number]) => `${g.type}:${g.id}`;
+const sum = (groups: ReturnType<typeof groupByView>, key: 'income' | 'expenses') => groups.reduce((s, g) => s + g[key], 0);
+const label = (g: ReturnType<typeof groupByView>[number]) => `${g.type}:${g.id}`;
 const names = (items: MovementItem[]) => items.map((i) => i.description);
 
 describe('Ver por categoria', () => {
-  const groups = groupDone(done('category').done, 'category', categoryNames);
+  const groups = groupByView(done('category').done, 'category', categoryNames);
 
   it('os subtotais fecham com Entrou e Saiu, com cartão, reserva e transferência', () => {
     expect([sum(groups, 'income'), sum(groups, 'expenses')]).toEqual([ENTROU, SAIU]);
@@ -124,6 +124,26 @@ describe('Ver por categoria', () => {
     expect(names(done('account').pending)).toEqual(['Pendente', 'Nubank']);
   });
 
+  it('Falta fazer também é agrupado: por vencimento no grupo, fatura em aberto à parte', () => {
+    const items = toMovements({
+      entries: [], extraExpenses: [], transfers: [], cardNames: new Map([['card', 'Nubank']]), cardFallbackName: 'Cartão',
+      payments: [
+        tx('Internet', 10000, { status: 'PENDING', categoryId: 'home', expectedDate: day(20) }),
+        tx('Condomínio', 40000, { status: 'PENDING', categoryId: 'home', expectedDate: day(5) }),
+        tx('Remédio', 3000, { status: 'PENDING', categoryId: 'health' }),
+        tx('Avulso', 1000, { status: 'PENDING' }),
+      ],
+      creditCards: splitPaidInvoices(invoices, cardItems).unpaid,
+    });
+    const pending = groupByView(groupBySituation(items).pending, 'category', categoryNames);
+    expect(pending.map((g) => [label(g), g.total, names(g.items)])).toEqual([
+      ['category:home', -50000, ['Condomínio', 'Internet']],
+      ['invoices:null', -5000, ['Nubank']],
+      ['category:health', -3000, ['Remédio']],
+      ['category:null', -1000, ['Avulso']],
+    ]);
+  });
+
   it('compras maiores que o total da fatura deixam uma diferença positiva', () => {
     const { differences } = splitPaidInvoices([invoice('i1', 70000)], cardItems);
     expect(differences.map((d) => d.amount)).toEqual([-10000]);
@@ -131,7 +151,7 @@ describe('Ver por categoria', () => {
       entries: [], payments: [], extraExpenses: [], transfers: [], creditCards: [], differences,
       cardItems: cardItems.filter((i) => i.invoiceId === 'i1'), cardNames: new Map(), cardFallbackName: 'Cartão',
     });
-    expect(sum(groupDone(items, 'category', categoryNames), 'expenses')).toBe(70000);
+    expect(sum(groupByView(items, 'category', categoryNames), 'expenses')).toBe(70000);
   });
 
   it('fatura sem diferença não cria grupo', () => {
@@ -139,19 +159,19 @@ describe('Ver por categoria', () => {
   });
 
   it('busca, tipo e categoria do Início continuam valendo, juntos', () => {
-    const search = groupDone(done('category', { search: 'nubank' }).done, 'category', categoryNames);
+    const search = groupByView(done('category', { search: 'nubank' }).done, 'category', categoryNames);
     expect(search.map(label)).toEqual(['category:food', 'category:health', 'difference:null']);
 
-    const byTag = groupDone(done('category', { tags: ['invoice'], search: 'mercado' }).done, 'category', categoryNames);
+    const byTag = groupByView(done('category', { tags: ['invoice'], search: 'mercado' }).done, 'category', categoryNames);
     expect(byTag.map((g) => [label(g), g.total])).toEqual([['category:food', -80000]]);
 
-    const focused = groupDone(done('category', { focus: ['food', 'home'], search: 'fei' }).done, 'category', categoryNames);
+    const focused = groupByView(done('category', { focus: ['food', 'home'], search: 'fei' }).done, 'category', categoryNames);
     expect(focused.map((g) => [label(g), g.total])).toEqual([['category:food', -35000]]);
   });
 });
 
 describe('Ver por conta', () => {
-  const groups = groupDone(done('account').done, 'account', categoryNames);
+  const groups = groupByView(done('account').done, 'account', categoryNames);
 
   it('a fatura fica na conta que a pagou e o gasto da reserva, na reserva', () => {
     expect(groups.map((g) => [label(g), g.total])).toEqual([

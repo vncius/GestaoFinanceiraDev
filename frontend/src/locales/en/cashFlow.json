@@ -219,6 +219,7 @@
     "viewGroups": {
       "transfers": "Transfers and set-asides",
       "adjustments": "Balance updates",
+      "invoices": "Card invoices",
       "difference": "Invoice difference",
       "noAccount": "No account",
       "loading": "Loading card purchases...",

@@ -315,11 +315,12 @@ export function splitByDay(items: MovementItem[]): { day: string; items: Movemen
 
 export type ViewBy = 'date' | 'category' | 'account';
 
-export interface DoneGroup {
+export interface ViewGroup {
   key: string;
   // 'transfers' (transferências e aportes) e 'adjustments' (atualizações de
-  // saldo) ficam à parte: não são entrada nem saída.
-  type: 'category' | 'account' | 'transfers' | 'adjustments' | 'difference';
+  // saldo) ficam à parte: não são entrada nem saída. 'invoices': faturas em
+  // aberto na visão por categoria, inteiras para dar para pagar.
+  type: 'category' | 'account' | 'transfers' | 'adjustments' | 'invoices' | 'difference';
   // Categoria ou conta; null = sem categoria / sem conta.
   id: string | null;
   // O que soma em "Entrou" e em "Saiu"; zero nas transferências e atualizações.
@@ -337,17 +338,18 @@ export function groupedDay(item: MovementItem): string {
   return item.kind === 'cardItem' ? dayKey(item.displayDate ?? item.date) : movementDay(item);
 }
 
-// Reorganiza "Já aconteceu". Os grupos vão do maior para o menor valor absoluto;
-// transferências e atualizações de saldo ficam por último, porque não entram
-// nos totais.
-export function groupDone(
+// Reorganiza um bloco ("Falta fazer" ou "Já aconteceu"), na ordem que veio de
+// groupBySituation: o pendente segue por vencimento. Os grupos vão do
+// maior para o menor valor absoluto; transferências e atualizações de saldo
+// ficam por último, porque não entram nos totais.
+export function groupByView(
   items: MovementItem[],
   by: Exclude<ViewBy, 'date'>,
   categoryNames: Map<string, string>,
-): DoneGroup[] {
-  const groups = new Map<string, DoneGroup>();
+): ViewGroup[] {
+  const groups = new Map<string, ViewGroup>();
   for (const item of items) {
-    let type: DoneGroup['type'] = by;
+    let type: ViewGroup['type'] = by;
     let id: string | null = null;
     // Mesmo critério do resumo: só entrada soma em "Entrou"; o resto (inclusive
     // estorno no cartão, com sinal) é "Saiu".
@@ -356,6 +358,7 @@ export function groupDone(
     else if (item.kind === 'adjustment') type = 'adjustments';
     else if (by === 'account') id = item.accountId;
     else if (item.isDifference) type = 'difference';
+    else if (item.kind === 'invoice') type = 'invoices';
     // Categoria apagada conta como sem categoria.
     else id = item.categoryId && categoryNames.has(item.categoryId) ? item.categoryId : null;
 
@@ -374,11 +377,13 @@ export function groupDone(
       group.total = group.income - group.expenses;
     }
   }
-  const last = (g: DoneGroup) => (g.type === 'transfers' ? 1 : g.type === 'adjustments' ? 2 : 0);
+  const last = (g: ViewGroup) => (g.type === 'transfers' ? 1 : g.type === 'adjustments' ? 2 : 0);
   return [...groups.values()]
     .map((g) => ({
       ...g,
-      items: [...g.items].sort((a, b) => groupedDay(b).localeCompare(groupedDay(a)) || tieBreak(a, b)),
+      items: g.items.every((i) => i.settled)
+        ? [...g.items].sort((a, b) => groupedDay(b).localeCompare(groupedDay(a)) || tieBreak(a, b))
+        : g.items,
     }))
     .sort((a, b) => last(a) - last(b) || Math.abs(b.total) - Math.abs(a.total) || a.key.localeCompare(b.key));
 }

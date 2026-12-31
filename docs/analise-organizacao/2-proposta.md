@@ -120,7 +120,7 @@ O que incomoda hoje: a data recomeça em cada bloco, a lista vai do mais antigo 
 
 **Decisão D8 do plano de UX:** ela criou os três blocos em ordem crescente. O bom dela fica: o pendente continua no topo. Muda o resto, porque um mês quitado vira um único bloco fechado e, quando aberto, segue a ordem contrária à do extrato do banco.
 
-**Agrupar por categoria:** vale como opção, não como padrão. Responde "onde gastei", mas quebra a sequência dos dias, e faturas e transferências não têm categoria. Proponho um botão **Ver por: Data, Categoria ou Conta**, que reorganiza só o "Já aconteceu" e mostra o subtotal de cada grupo. Em Categoria, as compras do cartão entram no lugar da fatura, para não somar duas vezes.
+**Agrupar por categoria:** vale como opção, não como padrão. Responde "onde gastei", mas quebra a sequência dos dias, e faturas e transferências não têm categoria. Proponho um botão **Ver por: Data, Categoria ou Conta**, que reorganiza só o "Já aconteceu" e mostra o subtotal de cada grupo (desde 2026-12-31, também o "Falta fazer"). Em Categoria, as compras do cartão entram no lugar da fatura, para não somar duas vezes.
 
 ### Como ficaria (valores fictícios, com todas as etapas prontas)
 

@@ -219,6 +219,7 @@
     "viewGroups": {
       "transfers": "Transferências e aportes",
       "adjustments": "Atualizações de saldo",
+      "invoices": "Faturas do cartão",
       "difference": "Diferença da fatura",
       "noAccount": "Sem conta",
       "loading": "Carregando compras do cartão...",
