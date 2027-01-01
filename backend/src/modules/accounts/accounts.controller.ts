@@ -1,11 +1,13 @@
 import { Request, Response } from 'express';
 import { AccountsService } from './accounts.service';
 import { AccountClosingService } from './account-closing.service';
+import { AccountResetService } from './account-reset.service';
 import { BalanceUpdatesService } from './balance-updates.service';
 import {
   balanceUpdatePreviewQuerySchema,
   balanceUpdateSchema,
   createAccountSchema,
+  resetAccountSchema,
   updateAccountSchema,
 } from './accounts.schemas';
 import { resolveTimeZone, TIME_ZONE_HEADER } from '../../shared/utils/user-day.utils';
@@ -17,6 +19,7 @@ export class AccountsController {
     private readonly service: AccountsService,
     private readonly closingService: AccountClosingService,
     private readonly balanceUpdates: BalanceUpdatesService,
+    private readonly resetService: AccountResetService,
   ) {}
 
   async findAll(req: Request, res: Response): Promise<void> {
@@ -55,6 +58,15 @@ export class AccountsController {
 
   async reopen(req: Request, res: Response): Promise<void> {
     res.json(await this.closingService.reopen(req.params.id, req.tenantId));
+  }
+
+  async getReset(req: Request, res: Response): Promise<void> {
+    res.json(await this.resetService.getBlockers(req.params.id, req.tenantId));
+  }
+
+  async reset(req: Request, res: Response): Promise<void> {
+    resetAccountSchema.parse(req.body);
+    res.json(await this.resetService.reset(req.params.id, req.tenantId));
   }
 
   // ─── Atualizações de saldo de uma reserva ──────────────────────────────────

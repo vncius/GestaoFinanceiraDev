@@ -56,6 +56,9 @@ class FakeTransactionsRepo extends InMemoryRepo<FinancialTransaction> implements
     this.items.push(...items);
     return items;
   }
+  async deleteMany(ids: string[], tenantId: string) {
+    this.items = this.items.filter((t) => t.tenantId !== tenantId || !ids.includes(t.id));
+  }
   async findByMonth(tenantId: string, month: number, year: number) {
     return this.items.filter((t) => {
       if (t.tenantId !== tenantId) return false;

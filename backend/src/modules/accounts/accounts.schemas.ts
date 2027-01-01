@@ -30,6 +30,12 @@ export const updateAccountSchema = z.object({
   heldInAccountId: z.string().uuid().nullable().optional(),
 });
 
+export const resetAccountSchema = z.object({
+  confirm: z.literal(true, {
+    errorMap: () => ({ message: 'validation.confirm.required' }),
+  }),
+});
+
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export const balanceUpdateSchema = z.object({

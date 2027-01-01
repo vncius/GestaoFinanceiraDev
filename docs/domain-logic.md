@@ -115,6 +115,16 @@ Módulos: `backend/src/modules/accounts/account-closing.service.ts` (impedimento
 - **Travas** (`409 account.closed`): nada novo entra nela; item antigo não é revertido, excluído nem muda de valor, conta, repetição ou nota fiscal. Fatura paga por ela não reabre nem recebe compra. Descrição, categoria, observações e dia do pagamento continuam editáveis, porque não mexem no saldo.
 - **Reabrir** limpa `closedAt`. Se a reserva estava guardada numa conta que já não serve, volta como fora das contas.
 
+### Resetar uma conta
+
+Módulo: `backend/src/modules/accounts/account-reset.service.ts` (`planAccountReset` decide o que sai e o que fica).
+
+- **Sai** (apagado do banco): tudo o que é só da conta, em qualquer status, e as transferências que não foram feitas. Saldo inicial vai a zero.
+- **Fica**: as duas pontas das transferências já feitas, faturas pagas por ela e imposto já pago em nome de outra conta (ou por outra conta). É história também de outro lugar; apagar mudaria o saldo ou os nomes lá.
+- Imposto pendente das notas de outra conta volta para a conta das notas. Séries cujo último mês era desta conta são encerradas.
+- "Guardada em" e reserva automática que apontavam para ela são desligadas.
+- A conta vira **desativada** (sem `closedAt`), fora dos consolidados. Reabrir funciona, mas ela volta só com o que ficou, e o saldo é a soma disso.
+
 ## 6. Atualizar o saldo de uma reserva
 
 Módulos: `backend/src/modules/accounts/balance-updates.service.ts` (regras) e `reserve-history.utils.ts` (linha do tempo e resumo por mês). Tela: `frontend/src/components/reserve/ReserveBalanceModal.tsx`.

@@ -51,6 +51,10 @@ export class FinancialTransactionsMongoRepository
     return this.store.delete(id, tenantId);
   }
 
+  deleteMany(ids: string[], tenantId: string) {
+    return this.store.deleteMany(ids, tenantId);
+  }
+
   replaceAll(tenantId: string, items: FinancialTransaction[]) {
     return this.store.replaceAllForTenant(tenantId, items);
   }

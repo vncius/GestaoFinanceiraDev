@@ -109,7 +109,7 @@
         "HOLDS_RESERVES": "Mude o \"Guardada em\" da reserva.",
         "AUTO_RESERVE": "Desligue a reserva automática ou troque o destino.",
         "BALANCE": "O saldo precisa ser zero. Faça uma transferência para outra conta, ou para esta.",
-        "LAST_ACCOUNT": "Crie outra conta antes de encerrar esta."
+        "LAST_ACCOUNT": "Crie outra conta primeiro."
       },
       "where": {
         "FIXED_SERIES": "Ver em Movimentações",
@@ -125,16 +125,28 @@
         "LAST_ACCOUNT": "Criar conta"
       }
     },
+    "reset": {
+      "action": "Resetar conta",
+      "title": "Resetar {{name}}",
+      "word": "RESETAR",
+      "pendingIntro": "Antes de resetar, resolva o que o app não pode decidir por você:",
+      "removes": "Apaga todos os lançamentos desta conta: entradas, gastos, fixos, parcelas, atualizações de saldo e tudo o que está pendente.",
+      "keeps": "Transferências já feitas (inclusive o que foi guardado) e faturas já pagas continuam, para o saldo e o histórico das outras contas e dos cartões não mudarem.",
+      "links": "Reservas guardadas nela passam a \"fora das contas\", e as reservas automáticas ligadas a ela são desligadas.",
+      "deactivates": "A conta fica desativada e sai dos seletores, dos saldos e de \"Todas as contas\".",
+      "warning": "Não dá para desfazer. Baixe um backup antes, se quiser guardar os dados.",
+      "done": "Conta {{name}} resetada e desativada."
+    },
     "inactive": {
       "closedTitle": "Contas encerradas",
       "closedHint": "O histórico continua em \"Todas as contas\", no Início e no relatório.",
       "deactivatedTitle": "Contas desativadas",
-      "deactivatedHint": "Desativadas antes de existir o encerramento: o histórico delas não aparece em \"Todas as contas\".",
+      "deactivatedHint": "Resetadas, ou desativadas antes de existir o encerramento: o histórico delas não aparece em \"Todas as contas\".",
       "closedOn": "Encerrada em {{date}}",
       "reserve": "Reserva",
       "open": "Ver movimentações",
       "reopen": "Reabrir conta",
-      "reopenConfirm": "Reabrir a conta {{name}}? Ela volta aos seletores e aos saldos, como era antes.",
+      "reopenConfirm": "Reabrir a conta {{name}}? Ela volta aos seletores e aos saldos.",
       "reopened": "Conta {{name}} reaberta."
     },
     "modal": {

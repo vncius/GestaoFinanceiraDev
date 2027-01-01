@@ -10,7 +10,7 @@ import { AccountsService } from '../../services/accounts.service';
 
 vi.mock('../../services/accounts.service', () => ({
   AccountsService: {
-    findAll: vi.fn(), create: vi.fn(), update: vi.fn(), findInactive: vi.fn(), getClosing: vi.fn(), close: vi.fn(), reopen: vi.fn(),
+    findAll: vi.fn(), create: vi.fn(), update: vi.fn(), findInactive: vi.fn(), getClosing: vi.fn(), close: vi.fn(), reopen: vi.fn(), getReset: vi.fn(), reset: vi.fn(),
   },
 }));
 const nav = vi.hoisted(() => ({ setAccountId: vi.fn(), setViewAll: vi.fn(), setMonthYear: vi.fn() }));
@@ -172,5 +172,39 @@ describe('Configurações — encerrar conta', () => {
     fireEvent.click(within(closed).getByText('Ver movimentações'));
     expect(nav.setMonthYear).toHaveBeenCalledWith(2, 2027);
     expect(url()).toBe('/cash-flow?closed=pj');
+  });
+});
+
+describe('Configurações — resetar conta', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+  const openReset = async (...blockers: object[]) => {
+    vi.mocked(AccountsService.getReset).mockResolvedValue({ accountId: 'pj', blockers } as never);
+    renderAccounts([account('pj', 'Empresa'), account('p', 'Pessoal')]);
+    fireEvent.click(await screen.findByText('Empresa'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('Resetar conta'));
+    return screen.findByRole('dialog', { name: 'Resetar Empresa' });
+  };
+  const button = (d: HTMLElement) => within(d).getByRole('button', { name: 'Resetar conta' }) as HTMLButtonElement;
+
+  it('só reseta depois de digitar a palavra', async () => {
+    vi.mocked(AccountsService.reset).mockResolvedValue(account('pj', 'Empresa'));
+    const dialog = await openReset();
+    const input = await within(dialog).findByPlaceholderText('RESETAR');
+    expect(button(dialog).disabled).toBe(true);
+    fireEvent.change(input, { target: { value: 'resetar' } });
+    fireEvent.click(button(dialog));
+    await waitFor(() => expect(vi.mocked(AccountsService.reset).mock.lastCall?.[0]).toBe('pj'));
+    expect(await screen.findByText('Conta Empresa resetada e desativada.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('com impedimento, mostra onde resolver e não pede a palavra', async () => {
+    const dialog = await openReset({ kind: 'PAYS_CARDS', count: 1, items: [{ id: 'c', name: 'Nubank' }] });
+    expect(await within(dialog).findByText('1 cartão pago por esta conta')).toBeTruthy();
+    expect(within(dialog).queryByPlaceholderText('RESETAR')).toBeNull();
+    expect(button(dialog).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByText('Abrir Cartões'));
+    expect(url()).toBe('/settings?tab=cards');
+    expect(screen.queryByRole('dialog', { name: 'Resetar Empresa' })).toBeNull();
   });
 });

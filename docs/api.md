@@ -74,6 +74,8 @@ Reserva automática (refactor de contas PF/PJ, entrega E8 — ver [`docs/refacto
 | GET    | `/accounts/:id/closing` | — `{ accountId, blockers: [{ kind, count, amount?, month?, year?, accountId?, items? }] }`; lista vazia = pode encerrar |
 | POST   | `/accounts/:id/close` | — confere tudo de novo; `409 account.closeBlocked` se ainda houver impedimento |
 | POST   | `/accounts/:id/reopen` | — vale para encerrada e desativada; `409 account.alreadyOpen` se já estiver aberta |
+| GET    | `/accounts/:id/reset` | — mesmo formato de `/closing`, só com `PAYS_CARDS`, `PENDING_INVOICES` e `LAST_ACCOUNT`; lista vazia = pode resetar |
+| POST   | `/accounts/:id/reset` | `{ confirm: true }` — apaga os lançamentos da conta e a desativa; irreversível; `409 account.resetBlocked` se houver impedimento. Até 5 por hora, somando com `/backup/reset` |
 | GET    | `/accounts/:id/balance-updates` | — histórico de uma reserva: `{ accountId, currentBalance, updates: [{ id, date, previousBalance, balance, difference, reason }], months: [{ month, year, contributions, adjustments, direct, updatesCount, balance }] }`, do mais recente para o mais antigo. Vale também para encerrada |
 | GET    | `/accounts/:id/balance-updates/preview` | `?date=AAAA-MM-DD&updateId=` — `{ previousBalance, laterMovements }`: saldo na data e o que já foi feito depois. `updateId` = a atualização em correção |
 | POST   | `/accounts/:id/balance-updates` | `{ balance, date, reason? }` — `balance` ≥ 0 em centavos; a diferença é calculada no servidor. `400 account.balanceUpdateInFuture`, `account.balanceUpdateInvalidDate` ou `account.balanceUpdateNotReserve`; `409 account.closed` |

@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Archive, Pencil, Trash2, Plus, AlertTriangle, UserX } from 'lucide-react';
+import { Archive, Eraser, Pencil, Trash2, Plus, AlertTriangle, UserX } from 'lucide-react';
 import { BackupService } from '../../services/backup.service';
 import { AccountsService, CreateAccountPayload } from '../../services/accounts.service';
 import { AccountTypesService, CreateAccountTypePayload } from '../../services/account-types.service';
@@ -30,6 +30,7 @@ import { isClosedAccount, isReserveAccount, regularAccounts } from '../../utils/
 import { useAccount } from '../../contexts/AccountContext';
 import { useMonth } from '../../contexts/MonthContext';
 import { CloseAccountModal } from './components/CloseAccountModal';
+import { ResetOneAccountModal } from './components/ResetOneAccountModal';
 import { InactiveAccountsList } from './components/InactiveAccountsList';
 import { AccountOptions } from '../../components/ui/AccountOptions';
 import { CardSettingsModal } from '../../components/credit-card/CardSettingsModal';
@@ -307,6 +308,7 @@ function AccountModal({
   accountTypes,
   onSave,
   onCloseAccount,
+  onResetAccount,
   isSaving,
 }: {
   open: boolean;
@@ -316,6 +318,7 @@ function AccountModal({
   accountTypes: AccountTypeItem[];
   onSave: (data: CreateAccountPayload) => void;
   onCloseAccount?: () => void;
+  onResetAccount?: () => void;
   isSaving: boolean;
 }) {
   const { t } = useTranslation('settings');
@@ -406,14 +409,23 @@ function AccountModal({
       title={item ? t('accounts.modal.editTitle') : t('accounts.modal.newTitle')}
       footer={
         <>
-          {item && onCloseAccount && (
-            <button
-              type="button"
-              onClick={() => { onClose(); onCloseAccount(); }}
-              className="mr-auto inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 dark:text-gray-300 hover:underline"
-            >
-              <Archive size={14} aria-hidden /> {t('accounts.closing.action')}
-            </button>
+          {item && onCloseAccount && onResetAccount && (
+            <div className="mr-auto flex flex-wrap items-center gap-x-4 gap-y-1">
+              <button
+                type="button"
+                onClick={() => { onClose(); onCloseAccount(); }}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 dark:text-gray-300 hover:underline"
+              >
+                <Archive size={14} aria-hidden /> {t('accounts.closing.action')}
+              </button>
+              <button
+                type="button"
+                onClick={() => { onClose(); onResetAccount(); }}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+              >
+                <Eraser size={14} aria-hidden /> {t('accounts.reset.action')}
+              </button>
+            </div>
           )}
           <Button variant="secondary" onClick={onClose}>{t('actions.cancel')}</Button>
           <Button loading={isSaving} onClick={handleSubmit as never}>{t('actions.save')}</Button>
@@ -584,6 +596,7 @@ function AccountsTab() {
   const qc = useQueryClient();
   const [modal, setModal] = useState<{ item?: Account } | null>(null);
   const [closeTarget, setCloseTarget] = useState<Account | null>(null);
+  const [resetTarget, setResetTarget] = useState<Account | null>(null);
   const { confirm } = useDialog();
   const { showSuccess } = useToast();
   const navigate = useNavigate();
@@ -637,6 +650,15 @@ function AccountsTab() {
     // Recusado pelo servidor: algo mudou desde a conferência. Mostra a lista nova.
     onError: () => qc.invalidateQueries({ queryKey: ['accountClosing'] }),
   });
+  const resetMut = useMutation({
+    mutationFn: AccountsService.reset,
+    onSuccess: (a) => {
+      setResetTarget(null);
+      invalidate();
+      showSuccess(t('accounts.reset.done', { name: a.name }));
+    },
+    onError: () => qc.invalidateQueries({ queryKey: ['accountReset'] }),
+  });
   const reopenMut = useMutation({
     mutationFn: AccountsService.reopen,
     onSuccess: (a) => {
@@ -647,6 +669,7 @@ function AccountsTab() {
 
   // Leva para onde se resolve cada impedimento.
   function resolveBlocker(account: Account, blocker: ClosingBlocker) {
+    setResetTarget(null);
     const named = accounts.find((a) => a.id === blocker.items?.[0]?.id);
     switch (blocker.kind) {
       case 'PAYS_CARDS':
@@ -830,8 +853,19 @@ function AccountsTab() {
         accountTypes={accountTypes}
         onSave={save}
         onCloseAccount={modal?.item?.active ? () => setCloseTarget(modal.item!) : undefined}
+        onResetAccount={modal?.item?.active ? () => setResetTarget(modal.item!) : undefined}
         isSaving={createMut.isPending || updateMut.isPending}
       />
+      {resetTarget && (
+        <ResetOneAccountModal
+          key={resetTarget.id}
+          account={resetTarget}
+          resetting={resetMut.isPending}
+          onClose={() => setResetTarget(null)}
+          onConfirm={(a) => resetMut.mutate(a.id)}
+          onResolve={resolveBlocker}
+        />
+      )}
       <CloseAccountModal
         account={closeTarget}
         closing={closeMut.isPending}

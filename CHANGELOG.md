@@ -6,6 +6,9 @@ Este arquivo começou a ser mantido nesta sessão; histórico anterior a ele só
 
 ## [Unreleased]
 
+### Adicionado — Resetar uma conta
+- Configurações → Contas → editar a conta → "Resetar conta": apaga todos os lançamentos dela (feitos, pendentes, fixos, parcelas e atualizações de saldo) e a desativa. Transferências já feitas, inclusive o que foi guardado, e faturas já pagas continuam, então o saldo e o histórico das outras contas e dos cartões não mudam. Pede a palavra digitada e não tem volta. Recusa enquanto a conta paga algum cartão, tem fatura em aberto ou é a última conta comum. Rotas `GET` e `POST /accounts/:id/reset`; fica na auditoria (`financial_account_reset`). Sem migração.
+
 ### Adicionado — Análises (C4, em andamento)
 - `GET /insights/categories`: gasto por categoria mês a mês, média e variação do último mês fechado, com o mesmo critério do Dashboard e sem gravar nada. O mês em andamento aparece à parte.
 - `GET /insights/recurring`: entradas, gastos e transferências fixas, parcelas em aberto (conta e cartão) com quantas faltam e o mês de término, e o total comprometido nos próximos meses. Não grava nada; transferências e reservas ficam fora do total.

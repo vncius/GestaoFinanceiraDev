@@ -27,6 +27,7 @@ import {
 import { ReportsService } from '../reports/reports.service';
 import { TransfersService } from '../transfers/transfers.service';
 import { AccountClosingService } from './account-closing.service';
+import { AccountResetService } from './account-reset.service';
 import { AccountsService } from './accounts.service';
 import { Account } from './accounts.types';
 
@@ -55,6 +56,7 @@ class Repo<T extends { id: string; tenantId: string }> {
   }
 }
 class Transactions extends Repo<FinancialTransaction> {
+  async deleteMany(ids: string[], tenantId: string) { this.items = this.items.filter((t) => t.tenantId !== tenantId || !ids.includes(t.id)); }
   findByTransferGroup(t: string, transferGroupId: string) { return this.where(t, { transferGroupId }); }
   findByOrigin(t: string, originType: OriginType, originId: string) { return this.where(t, { originType, originId }); }
 }
@@ -101,6 +103,7 @@ function build() {
   const reports = new ReportsService(flow, dashboard, categories as never, entries as never, installments as never);
   const accountsService = new AccountsService(accounts as never);
   const closing = new AccountClosingService(accounts as never, transactions as never, cards as never, invoices as never);
+  const resetService = new AccountResetService(accounts as never, transactions as never, closing);
   const creditCards = new CreditCardsService(
     cards as never, entries as never, installments as never, invoices as never, transactions as never, categories as never, accounts as never,
   );
@@ -158,7 +161,7 @@ function build() {
   const home = (offset = 0) => dashboard.getDashboard(TENANT, { ...at(offset), upcomingDays: 15, evolutionMonths: 3 });
   const report = (offset = 0, a?: Account) => reports.getStatement(TENANT, { ...at(offset), accountId: a?.id });
   return {
-    accounts, transactions, cards, entries, installments, invoices, category, transfers, flow, accountsService, closing, creditCards, backup,
+    accounts, transactions, cards, entries, installments, invoices, category, transfers, flow, accountsService, closing, resetService, creditCards, backup,
     account, get, tx, pay, receive, transfer, card, buy, blockers, close, all, one, home, report,
   };
 }
@@ -549,5 +552,93 @@ describe('Encerrar conta — tenants e backup', () => {
     await b.backup.importBackup(TENANT, backupBundleSchema.parse(bundle) as never);
     expect(b.accounts.items.find((a) => a.name === 'PJ')!.closedAt ?? null).toBeNull();
     expect((await b.closing.findInactive(TENANT)).map((a) => a.name)).toEqual(['PJ']);
+  });
+});
+
+describe('Resetar conta', () => {
+  const reset = () => b.resetService.reset(pj.id, TENANT);
+  const has = (t: FinancialTransaction) => b.transactions.items.some((x) => x.id === t.id);
+  const saldo = (a: Account) => calcAccountBalance(b.get(a), b.transactions.items);
+
+  it('apaga os lançamentos, mantém as transferências feitas e não muda a outra conta', async () => {
+    const gone = [
+      b.receive(pj, 50000), b.pay(pj, 700), b.pay(pj, 900, 3, PENDING),
+      b.tx(TransactionType.ADJUSTMENT, 30, { targetAccountId: pj.id, status: TransactionStatus.RECEIVED }),
+    ];
+    const kept = b.pay(main, 1234);
+    await b.transfer(pj, main, 20000);
+    await b.transfer(main, pj, 3000, -1);
+    await b.transfer(main, pj, 4000, 2); // futura: pendente
+    const before = [saldo(main), (await b.one(main)).transfers, (await b.one(main, -1)).transfers];
+
+    expect(await reset()).toMatchObject({ active: false, closedAt: null, initialBalance: 0 });
+
+    expect(gone.some(has)).toBe(false);
+    expect(has(kept)).toBe(true);
+    const transfers = b.transactions.items.filter((t) => t.type === TransactionType.TRANSFER);
+    expect(transfers).toHaveLength(4);
+    expect(transfers.some((t) => t.status === TransactionStatus.PENDING)).toBe(false);
+    expect([saldo(main), (await b.one(main)).transfers, (await b.one(main, -1)).transfers]).toEqual(before);
+    // Fora de "Todas as contas": só a movimentação da conta que ficou.
+    expect((await b.all()).entries).toEqual([]);
+  });
+
+  it('não gera de novo séries fixas nem transferências mensais, e preserva as que já são de outra conta', async () => {
+    b.pay(main, 10, -2, { ...FIXED, recurringGroupId: 'volta' });
+    b.pay(pj, 10, -1, { ...FIXED, recurringGroupId: 'volta' });
+    b.pay(pj, 20, -1, { ...FIXED, recurringGroupId: 'mudou' });
+    b.pay(main, 20, 0, { ...FIXED, recurringGroupId: 'mudou' });
+    await b.transfers.settleTransfer(await b.transfer(pj, main, 100, 0, true), TENANT);
+    await reset();
+    await b.all(2);
+    const pending = b.transactions.items.filter((t) => t.status === TransactionStatus.PENDING);
+    expect(pending.map((t) => [t.recurringGroupId, t.sourceAccountId])).toEqual([['mudou', main.id], ['mudou', main.id]]);
+  });
+
+  it('desliga reserva automática e "guardada em" que apontavam para ela', async () => {
+    const trip = b.account('Viagem', { isReserve: true, heldInAccountId: pj.id });
+    await b.accounts.update(main.id, { autoReserveEnabled: true, autoReserveTargetAccountId: pj.id }, TENANT);
+    await reset();
+    expect(b.get(trip).heldInAccountId).toBeNull();
+    expect(b.get(main)).toMatchObject({ active: true, autoReserveEnabled: false, autoReserveTargetAccountId: null });
+  });
+
+  it('imposto: apaga o das notas dela, devolve o que pagaria por outra e mantém o já pago por outra', async () => {
+    const tax = (payer: Account, owner: Account, offset: number, data = {}) =>
+      b.pay(payer, 60, offset, { originType: OriginType.INVOICE_TAX, originId: invoiceTaxOriginId(owner.id, at(offset)), ...data });
+    const own = tax(main, pj, 0, PENDING);
+    const paidByMain = tax(main, pj, -1);
+    const forMain = tax(pj, main, 0, PENDING);
+    await reset();
+    expect(has(own)).toBe(false);
+    expect(has(paidByMain)).toBe(true);
+    expect(b.transactions.items.find((t) => t.id === forMain.id)).toMatchObject({ sourceAccountId: main.id, amount: 60 });
+  });
+
+  it('fatura paga por ela continua paga', async () => {
+    const card = b.card('Nubank', pj);
+    await b.buy(card, 900, -1);
+    await b.creditCards.payInvoice(card.id, b.invoices.items[0].id, TENANT, {});
+    await b.cards.update(card.id, { defaultPaymentAccountId: main.id }, TENANT);
+    await reset();
+    expect(b.invoices.items[0]).toMatchObject({ status: InvoiceStatus.PAID, paymentAccountId: pj.id });
+    expect(b.transactions.items).toHaveLength(1);
+  });
+
+  it('recusa com cartão pago por ela ou sendo a última conta comum, sem apagar nada', async () => {
+    const entry = b.pay(pj, 100);
+    const card = b.card('Nubank', pj);
+    await b.buy(card, 900, -1);
+    expect((await b.resetService.getBlockers(pj.id, TENANT)).blockers.map((x) => x.kind)).toEqual(['PAYS_CARDS']);
+    await expect(reset()).rejects.toMatchObject({ code: 'account.resetBlocked', statusCode: 409 });
+    await b.cards.update(card.id, { defaultPaymentAccountId: main.id }, TENANT);
+    await b.accounts.update(main.id, { active: false }, TENANT);
+    expect((await b.resetService.getBlockers(pj.id, TENANT)).blockers.map((x) => x.kind)).toEqual(['LAST_ACCOUNT']);
+    expect(has(entry)).toBe(true);
+    expect(b.get(pj).active).toBe(true);
+  });
+
+  it('não alcança conta nem lançamentos de outro usuário', async () => {
+    await expect(b.resetService.reset(pj.id, OTHER)).rejects.toMatchObject({ statusCode: 404 });
   });
 });

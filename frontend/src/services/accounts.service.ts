@@ -41,6 +41,14 @@ export const AccountsService = {
   close: (id: string): Promise<Account> =>
     api.post<Account>(`/accounts/${id}/close`).then((r) => r.data),
 
+  // O que impede o reset da conta; lista vazia = pode resetar.
+  getReset: (id: string): Promise<AccountClosing> =>
+    api.get<AccountClosing>(`/accounts/${id}/reset`).then((r) => r.data),
+
+  // Apaga os lançamentos da conta e a desativa.
+  reset: (id: string): Promise<Account> =>
+    api.post<Account>(`/accounts/${id}/reset`, { confirm: true }).then((r) => r.data),
+
   reopen: (id: string): Promise<Account> =>
     api.post<Account>(`/accounts/${id}/reopen`).then((r) => r.data),
 

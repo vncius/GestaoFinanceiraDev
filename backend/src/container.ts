@@ -29,6 +29,7 @@ import { ApiTokensService } from './modules/api-tokens/api-tokens.service';
 import { AuditLogService } from './modules/audit-log/audit-log.service';
 import { AccountsService } from './modules/accounts/accounts.service';
 import { AccountClosingService } from './modules/accounts/account-closing.service';
+import { AccountResetService } from './modules/accounts/account-reset.service';
 import { BalanceUpdatesService } from './modules/accounts/balance-updates.service';
 import { AccountTypesService } from './modules/account-types/account-types.service';
 import { CategoriesService } from './modules/categories/categories.service';
@@ -98,6 +99,7 @@ const accountClosingService = new AccountClosingService(
   creditCardsRepo,
   creditCardInvoicesRepo,
 );
+const accountResetService = new AccountResetService(accountsRepo, transactionsRepo, accountClosingService);
 const balanceUpdatesService = new BalanceUpdatesService(accountsRepo, transactionsRepo);
 const accountTypesService = new AccountTypesService(accountTypesRepo);
 const categoriesService = new CategoriesService(categoriesRepo);
@@ -217,7 +219,7 @@ export const controllers = {
     new AccountDeletionService(backupService, usersRepo, auditLogRepo, authService, apiTokensRepo),
   ),
   apiTokens: new ApiTokensController(apiTokensService, auditLogService),
-  accounts: new AccountsController(accountsService, accountClosingService, balanceUpdatesService),
+  accounts: new AccountsController(accountsService, accountClosingService, balanceUpdatesService, accountResetService),
   accountTypes: new AccountTypesController(accountTypesService),
   categories: new CategoriesController(categoriesService),
   settings: new SettingsController(settingsService),

@@ -153,6 +153,7 @@
     "autoReserveTargetNotFound": "Conta de destino da reserva automática não encontrada ou inativa.",
     "closed": "A conta {{account}} está encerrada. Para lançar ou mudar algo nela, reabra a conta em Configurações → Contas.",
     "closeBlocked": "Ainda há algo a resolver nesta conta antes de encerrar. Confira a lista atualizada.",
+    "resetBlocked": "Ainda há algo a resolver nesta conta antes de resetar. Confira a lista atualizada.",
     "alreadyOpen": "Esta conta já está aberta.",
     "holdsReservesCannotMark": "Esta conta guarda as reservas: {{reserves}}. Mude o \"Guardada em\" delas antes de marcar esta conta como reserva.",
     "reserveNeedsAccount": "Você precisa de pelo menos uma conta comum ativa. Crie outra conta antes de marcar esta como reserva.",

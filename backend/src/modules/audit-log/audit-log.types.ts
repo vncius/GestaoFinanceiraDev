@@ -9,6 +9,7 @@ export type AuditLogAction =
   // em massa ou tira dados do sistema.
   | 'record_deleted'
   | 'data_reset'
+  | 'financial_account_reset'
   | 'backup_imported'
   | 'backup_exported'
   | 'csv_exported'

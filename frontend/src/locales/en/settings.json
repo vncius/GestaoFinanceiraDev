@@ -109,7 +109,7 @@
         "HOLDS_RESERVES": "Change the reserve's \"Kept in\".",
         "AUTO_RESERVE": "Turn off the automatic reserve or change its target.",
         "BALANCE": "The balance must be zero. Make a transfer to another account, or into this one.",
-        "LAST_ACCOUNT": "Create another account before closing this one."
+        "LAST_ACCOUNT": "Create another account first."
       },
       "where": {
         "FIXED_SERIES": "See in Transactions",
@@ -125,16 +125,28 @@
         "LAST_ACCOUNT": "Create account"
       }
     },
+    "reset": {
+      "action": "Reset this account",
+      "title": "Reset {{name}}",
+      "word": "RESET",
+      "pendingIntro": "Before resetting, settle what the app cannot decide for you:",
+      "removes": "Deletes every transaction in this account: income, expenses, recurring items, installments, balance updates and anything pending.",
+      "keeps": "Completed transfers (including money set aside) and paid card bills stay, so the balance and history of your other accounts and cards do not change.",
+      "links": "Reserves held in it become \"outside the accounts\", and automatic reserves linked to it are turned off.",
+      "deactivates": "The account is deactivated and leaves the selectors, the balances and \"All accounts\".",
+      "warning": "This cannot be undone. Download a backup first if you want to keep the data.",
+      "done": "Account {{name}} reset and deactivated."
+    },
     "inactive": {
       "closedTitle": "Closed accounts",
       "closedHint": "Their history stays in \"All accounts\", on Home and in the report.",
       "deactivatedTitle": "Deactivated accounts",
-      "deactivatedHint": "Deactivated before accounts could be closed: their history is not shown in \"All accounts\".",
+      "deactivatedHint": "Reset, or deactivated before accounts could be closed: their history is not shown in \"All accounts\".",
       "closedOn": "Closed on {{date}}",
       "reserve": "Reserve",
       "open": "See transactions",
       "reopen": "Reopen account",
-      "reopenConfirm": "Reopen the account {{name}}? It returns to the selectors and balances, as it was before.",
+      "reopenConfirm": "Reopen the account {{name}}? It returns to the selectors and balances.",
       "reopened": "Account {{name}} reopened."
     },
     "modal": {

@@ -114,6 +114,11 @@ export class MongoStore<T extends { id: string; tenantId: string }> {
     await this.collection().deleteOne({ id, tenantId } as never, { session: this.session });
   }
 
+  async deleteMany(ids: string[], tenantId: string): Promise<void> {
+    if (ids.length === 0) return;
+    await this.collection().deleteMany({ tenantId, id: { $in: ids } } as never, { session: this.session });
+  }
+
   // Substitui TODOS os registros de um tenant pelos informados — usado pela
   // restauração de backup (import). Registros de outros tenants na mesma
   // coleção não são tocados.

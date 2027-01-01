@@ -153,6 +153,7 @@
     "autoReserveTargetNotFound": "Automatic reserve destination account not found or inactive.",
     "closed": "The account {{account}} is closed. To add or change anything in it, reopen it in Settings → Accounts.",
     "closeBlocked": "There is still something to settle in this account before closing it. Check the updated list.",
+    "resetBlocked": "There is still something to settle in this account before resetting it. Check the updated list.",
     "alreadyOpen": "This account is already open.",
     "holdsReservesCannotMark": "This account keeps the reserves: {{reserves}}. Change their \"Kept in\" before marking this account as a reserve.",
     "reserveNeedsAccount": "You need at least one active regular account. Create another account before marking this one as a reserve.",
