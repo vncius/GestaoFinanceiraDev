@@ -148,6 +148,8 @@ const insightsService = new InsightsService(
   creditCardInstallmentsRepo,
   creditCardEntriesRepo,
   categoriesRepo,
+  accountsRepo,
+  creditCardsRepo,
 );
 const reportsService = new ReportsService(
   cashFlowService,

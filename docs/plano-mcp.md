@@ -88,7 +88,7 @@ Pacote `mcp/` completo: `config.ts`, `api-client.ts` (só `get`), `money.ts` (`c
 **Para repetir o teste real:** `DOTENV_CONFIG_PATH` com arquivo inexistente e todas as variáveis definidas, incluindo `AI_PROVIDER`, `AI_MODEL` e `AI_API_KEY` fictícias (o backend não sobe sem elas); Mongo com `--replSet`.
 
 ### C4 — em andamento (2026-12-23)
-**Situação:** `/insights/categories` pronta e testada. Faltam `/insights/recurring` e `/insights/projection` no backend, e todas as ferramentas do MCP. A sessão parou depois da primeira rota pelo limite de contexto combinado (150 mil tokens).
+**Situação:** `/insights/categories` e `/insights/recurring` prontas e testadas. Faltam `/insights/projection` no backend e todas as ferramentas do MCP.
 
 **Feito:** módulo `backend/src/modules/insights/`; contrato em [`api.md`](api.md#insights). A soma por categoria saiu do `DashboardService` para `dashboard/category-expenses.utils.ts` (`expensesByCategory`), usada pelos dois. O `InsightsService` lê os repositórios direto, sem `loadDataset`.
 
@@ -98,7 +98,17 @@ Pacote `mcp/` completo: `config.ts`, `api-client.ts` (só `get`), `money.ts` (`c
 - Meses antes do primeiro gasto pago da janela ficam fora da média; mês vazio depois dele vale zero.
 - Como no Dashboard, só conta o que foi pago, inclusive direto de uma reserva. Um mês fechado com conta ou fatura ainda sem baixa aparece menor do que foi.
 
-**Para `/insights/recurring` e `/insights/projection`** (visto no código, ainda não implementado):
+**Critérios de `/insights/recurring`** (contrato em [`api.md`](api.md#insights)):
+- `months` (1 a 12, padrão 6) não estava na 4.4. Os meses começam no seguinte ao atual, que fica fora por ser parcial.
+- O que já está gravado vale como está (editado, excluído, pago adiantado); só os meses que faltam são calculados. Série encerrada sai da lista, mas o que ela deixou pendente conta no mês.
+- Cartão pelas compras fixas e parceladas, nunca pela fatura. Pagar a fatura **não** muda o status das parcelas: "paga" se vê em `invoice.status`.
+- Cartão inativo não gera compra fixa nova; parcela já lançada nele continua devida.
+- Imposto sobre NF, reserva automática e contas avulsas ficam fora do total: não são séries fixas.
+- Conta desativada sem encerramento fica fora, como em "Todas as contas".
+
+**Pronto para a projeção reutilizar:** `insights/upcoming-occurrences.utils.ts`, tudo em memória e só com o que ainda não foi gravado: `upcomingFixedTransactions`, `upcomingTransferLegs` (as duas pernas) e `upcomingFixedCardCharges` (somar à fatura do mês, ou criar uma se não houver). `untilKey` é um `monthKey`. A regra da série fixa saiu de `ensureFixedTransactions` para `fixedOccurrencesThrough` (`fixed-series.utils.ts`), usada nos dois lugares; a ocorrência de NF já vem com `issueDate`, para o imposto. O `InsightsService` já recebe contas e cartões.
+
+**Para `/insights/projection`** (visto no código, ainda não implementado):
 - As três rotas já estão em `api-token-routes.ts`. Em `READABLE` (`api-tokens.http.test.ts`) só entra rota que existe: acrescentar cada uma ao criá-la, e repetir para ela o teste "análises (/insights)".
 - Entradas e gastos fixos: `groupFixedSeries`; a série continua se `latest.recurringActive`. O próximo mês copia `latest`, no dia de `anchor`, a partir do mês seguinte ao de `latest`: assim nada já gerado se repete. A regra está dentro de `ensureFixedTransactions`; extrair a parte pura e usar nos dois lugares.
 - Parcela em conta: também é `FIXED`, mas com `recurringActive: false`, `installmentNumber` e `totalInstallments`. Já nasce toda gravada: não gerar nada. O término é a última ocorrência.
@@ -108,7 +118,7 @@ Pacote `mcp/` completo: `config.ts`, `api-client.ts` (só `get`), `money.ts` (`c
 - Saldo: montar em memória um `CashFlowDataset` com as ocorrências e passá-lo a `getConsolidatedCashFlow(tenantId, mês, ano, dataset)`, que com `dataset` não lê nem grava. `summary.projectedBalance` já exclui as reservas e acumula do mês atual ao pedido.
 - **Atrasados:** `projectedBalance` ignora pendências de meses anteriores ao atual. Manter o critério e devolvê-las num campo à parte.
 
-**Para a sessão do MCP:** só `comparar_categorias` já tem rota. Converter centavos para `...Reais`; avisar que `currentMonth` é parcial; tratar `null` em média e variação como "sem histórico suficiente", nunca como zero.
+**Para a sessão do MCP:** `comparar_categorias` e `gastos_recorrentes` já têm rota. Em `gastos_recorrentes`: `total` é só gasto (não somar transferências nem reservas); `remainingCount` inclui atrasadas, que no cartão podem ser só faturas não marcadas como pagas; o total não é tudo o que vai sair, pois faltam contas avulsas, compras à vista e imposto. Converter centavos para `...Reais`; avisar que `currentMonth` é parcial; tratar `null` em média e variação como "sem histórico suficiente", nunca como zero.
 
 ## 1. Pedido
 

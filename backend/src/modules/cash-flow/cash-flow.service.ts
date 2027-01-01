@@ -21,8 +21,7 @@ import { reserveInConsolidated, sumSummaries, ZERO_SUMMARY } from './cash-flow-s
 import { isReserve } from '../accounts/reserve.utils';
 import { isBalanceUpdate, signedAmount } from '../accounts/reserve-history.utils';
 import { assertAccountsOpen, closedAccountError, findClosedAccount, isClosed, keepsHistory } from '../accounts/closed-account.utils';
-import { groupFixedSeries } from './fixed-series.utils';
-import { formatRecurringMonth, occurrenceId } from '../transfers/transfer-series.utils';
+import { fixedOccurrencesThrough, groupFixedSeries, shiftedIssueDate } from './fixed-series.utils';
 import { paymentDate, todayKey } from '../../shared/utils/user-day.utils';
 import {
   CashFlowQuery,
@@ -87,21 +86,6 @@ function invoiceTaxKeyOf(t: FinancialTransaction): string | null {
   if (t.type !== TransactionType.INCOME || t.taxRateBps == null || !t.issueDate || !t.targetAccountId) return null;
   return invoiceTaxOriginId(t.targetAccountId, competenceOf(t.issueDate));
 }
-
-// Data de emissão de outra ocorrência de uma NF fixa: mantém a distância em
-// meses entre emissão e recebimento da ocorrência de origem e o dia da emissão
-// (com clamp em meses curtos). Sem isso, todas cairiam no mesmo mês de imposto.
-function shiftedIssueDate(source: FinancialTransaction, expectedDate: string, issueDay?: number): string | null {
-  if (!source.issueDate) return null;
-  const issue = monthYearOf(source.issueDate);
-  const from = monthYearOf(source.expectedDate);
-  const to = monthYearOf(expectedDate);
-  const delta = monthKey(to.month, to.year) - monthKey(from.month, from.year);
-  const next = addMonths(issue.month, issue.year, delta, issueDay ?? issue.day);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${next.year}-${pad(next.month)}-${pad(next.day)}T00:00:00.000Z`;
-}
-
 export class CashFlowService {
   constructor(
     private readonly transactionsRepo: FinancialTransactionsRepository,
@@ -1186,39 +1170,9 @@ export class CashFlowService {
     const created: FinancialTransaction[] = [];
 
     for (const { latest, anchor } of series) {
-      if (!latest.recurringActive) continue;
-
-      const latestMY = monthYearOf(latest.expectedDate);
-      if (monthKey(latestMY.month, latestMY.year) >= targetKey) continue;
-
-      const anchorDay = monthYearOf(anchor.expectedDate).day;
-      // Dia de emissão da âncora, pelo mesmo motivo do anchorDay: o clamp de
-      // um mês curto não pode encurtar a emissão dos meses seguintes.
-      const anchorIssueDay = anchor.issueDate ? monthYearOf(anchor.issueDate).day : undefined;
-      let cursorMonth = latestMY.month;
-      let cursorYear = latestMY.year;
-
-      while (monthKey(cursorMonth, cursorYear) < targetKey) {
-        const next = addMonths(cursorMonth, cursorYear, 1, anchorDay);
-        cursorMonth = next.month;
-        cursorYear = next.year;
-
-        const newDate = new Date(next.year, next.month - 1, next.day).toISOString();
-        const groupId = latest.recurringGroupId ?? latest.id;
-
+      for (const occurrence of fixedOccurrencesThrough({ latest, anchor }, targetKey, now)) {
         try {
-          created.push(await this.transactionsRepo.create({
-            ...latest,
-            id: occurrenceId(groupId, formatRecurringMonth(next.month, next.year), 'entry'),
-            expectedDate: newDate,
-            actualDate: null,
-            status: TransactionStatus.PENDING,
-            recurringGroupId: groupId,
-            recurringActive: true,
-            ...(latest.issueDate ? { issueDate: shiftedIssueDate(latest, newDate, anchorIssueDay) } : {}),
-            createdAt: now,
-            updatedAt: now,
-          }));
+          created.push(await this.transactionsRepo.create(occurrence));
         } catch (err) {
           // Outro pedido gerou este mês ao mesmo tempo: o lançamento dele já serve.
           if ((err as { code?: number } | null)?.code !== 11000) throw err;

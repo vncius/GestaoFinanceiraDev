@@ -40,7 +40,7 @@ O que cada escopo alcança (lista fechada em `backend/src/modules/api-tokens/api
 
 | Escopo | Rotas |
 |---|---|
-| `read` | Os `GET` de `/accounts`, `/account-types`, `/categories`, `/cash-flow`, `/credit-cards` e `/dashboard`; `GET /reports/statement` (sem o XLSX); `GET /insights/categories`; `/insights/recurring` e `/insights/projection` (previstas, C4) |
+| `read` | Os `GET` de `/accounts`, `/account-types`, `/categories`, `/cash-flow`, `/credit-cards` e `/dashboard`; `GET /reports/statement` (sem o XLSX); `GET /insights/categories` e `GET /insights/recurring`; `/insights/projection` (prevista, C4) |
 | `propose` | `POST /proposals`, `GET /proposals`, `GET /proposals/:id` (previstas, C5) |
 
 | Resposta | Quando |
@@ -194,6 +194,9 @@ Análises prontas, só leitura: nenhuma rota daqui grava, nem gera lançamentos 
 | Método | Rota | Query / resposta |
 |--------|------|------------------|
 | GET    | `/insights/categories` | `?months=` (1 a 12, padrão 6): meses fechados a comparar. Retorna `{ closedMonths: [{ month, year }], currentMonth: { month, year }, total, categories }`. |
+| GET    | `/insights/recurring` | `?months=` (1 a 12, padrão 6): próximos meses a somar, a partir do seguinte ao atual. Retorna `{ currentMonth, fixedIncome, fixedExpenses, installments, incomeInstallments, fixedTransfers, upcomingMonths }`. |
+
+### `/insights/categories`
 
 `total` e cada item de `categories` (que tem também `categoryId`, ou `null`, e `categoryName`) trazem, em centavos:
 
@@ -204,6 +207,17 @@ Análises prontas, só leitura: nenhuma rota daqui grava, nem gera lançamentos 
 - `variationPercent`: a mesma variação em %, com uma casa; `null` também quando a média não é positiva.
 
 `closedMonths` começa no primeiro mês da janela com gasto pago e pode ter menos meses do que o pedido. O critério é o de `categoryBreakdown.expenses` do Dashboard: só o que foi pago, pelo mês previsto, em todas as contas e reservas; compras do cartão na categoria delas, no mês da fatura, só depois de paga.
+
+### `/insights/recurring`
+
+Valores em centavos. Itens de conta e de cartão trazem `description`, `source` (`ACCOUNT` ou `CARD`), `sourceName`, `categoryId` (ou `null`) e `categoryName`.
+
+- `fixedIncome` e `fixedExpenses`: séries que continuam, com `amount` (o valor que os próximos meses copiam) e `day` (no cartão, o vencimento da fatura).
+- `installments` (gastos) e `incomeInstallments` (a receber, só em conta): parcelamentos com algo em aberto. `totalInstallments`; `nextNumber`, `nextMonth` e `amount` da próxima parcela sem pagamento; `remainingCount` e `remainingAmount`, com as atrasadas e a do mês atual; `overdueCount`, quantas são de meses anteriores; `endMonth`, o mês da última não cancelada. No cartão, a parcela só deixa de faltar quando a fatura é marcada como paga.
+- `fixedTransfers`: transferências fixas que continuam. `amount`, `day`, `fromAccountName`, `toAccountName` e `direction` (`TO_RESERVE`, `FROM_RESERVE` ou `BETWEEN_ACCOUNTS`).
+- `upcomingMonths`: por mês, `total` = `fixedExpenses` + `installments`. Fora do total: `income` (entradas fixas e parcelas a receber), `toReserves`, `fromReserves` e `betweenAccounts`.
+
+Mês já gravado vale como está: o que foi editado, excluído ou pago adiantado não é recalculado, e o que uma série encerrada deixou pendente ainda conta. O cartão entra pelas compras fixas e parceladas, nunca pelo total da fatura. Não entram: compras à vista, contas avulsas, imposto sobre NF, reserva automática e contas desativadas sem encerramento.
 
 ## Reports
 

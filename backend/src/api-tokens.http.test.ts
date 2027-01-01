@@ -422,7 +422,7 @@ describe('lista fechada de rotas', () => {
     'GET /cash-flow', 'GET /cash-flow/invoice-tax/:id',
     'GET /categories', 'GET /categories/:id',
     'GET /credit-cards', 'GET /credit-cards/:id/flow', 'GET /credit-cards/items',
-    'GET /dashboard', 'GET /insights/categories', 'GET /reports/statement',
+    'GET /dashboard', 'GET /insights/categories', 'GET /insights/recurring', 'GET /reports/statement',
   ];
 
   it('com todos os escopos, o token alcança exatamente as rotas de leitura; o resto responde 403', async () => {
@@ -496,6 +496,33 @@ describe('análises (/insights)', () => {
     const denied = await request('GET', path, { token: (await createToken(ana, { scopes: ['propose'] })).token });
     expect([denied.status, denied.body.code]).toEqual([403, 'auth.apiTokenMissingScope']);
     expect((await request('GET', '/insights/categories?months=13', { token })).status).toBe(400);
+    expect(await rows('financial_transactions', { tenantId: ana.tenantId })).toHaveLength(1);
+  });
+});
+
+describe('análises (/insights/recurring)', () => {
+  it('cookie e token de leitura leem o próprio tenant; sem `read`, 403; `months` inválido, 400; nada é gravado', async () => {
+    const [ana, bia] = [await person(), await person()];
+    const account = (await request('POST', '/accounts', ana, { name: 'Conta' })).body;
+    await (await db('financial_transactions')).insertOne({
+      id: randomUUID(), tenantId: ana.tenantId, type: 'PAYMENT', description: 'Aluguel', amount: 1000,
+      sourceAccountId: account.id, targetAccountId: null, categoryId: null, expectedDate: new Date(Date.now()).toISOString(),
+      actualDate: null, status: 'PENDING', recurrence: 'FIXED', recurringGroupId: 'serie', recurringActive: true,
+      createdAt: '', updatedAt: '',
+    } as never);
+    const path = '/insights/recurring?months=2';
+    const totals = (res: { body: { upcomingMonths: { total: number }[] } }) => res.body.upcomingMonths.map((m) => m.total);
+    const { token } = await createToken(ana);
+
+    for (const auth of [{ token }, ana]) {
+      const res = await request('GET', path, auth);
+      expect([res.status, totals(res)]).toEqual([200, [1000, 1000]]);
+    }
+    const other = await request('GET', path, { token: (await createToken(bia)).token });
+    expect([other.status, totals(other)]).toEqual([200, [0, 0]]);
+    const denied = await request('GET', path, { token: (await createToken(ana, { scopes: ['propose'] })).token });
+    expect([denied.status, denied.body.code]).toEqual([403, 'auth.apiTokenMissingScope']);
+    expect((await request('GET', '/insights/recurring?months=13', { token })).status).toBe(400);
     expect(await rows('financial_transactions', { tenantId: ana.tenantId })).toHaveLength(1);
   });
 });

@@ -28,7 +28,7 @@ function build() {
   };
   const insights = new InsightsService(
     repos.transactions as never, repos.invoices as never, repos.installments as never,
-    repos.entries as never, repos.categories as never,
+    repos.entries as never, repos.categories as never, repos.accounts as never, repos.cards as never,
   );
   const dashboard = new DashboardService(
     new CashFlowService(repos.transactions as never, repos.accounts as never, repos.invoices as never, repos.cards as never),
